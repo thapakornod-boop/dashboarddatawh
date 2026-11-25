@@ -104,6 +104,39 @@ export const DASHBOARD_CSS = `
         }
 
         /* ── segmented / tabs (สิ่งที่กดได้ = สีแบรนด์) ── */
+        /* ── Scorecard แบบการ์ด ── */
+        .scc-toggles { display: flex; gap: 8px; flex-wrap: wrap; }
+        .scc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; align-items: start; }
+        .scc { border: 1px solid var(--border); border-top: 4px solid var(--primary); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; background: var(--surface); min-width: 0; }
+        .scc-group { background: #F6F9FF; border-top-color: #0F2A6B; }
+        .scc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+        .scc-head b { font-size: 18px; display: inline-flex; align-items: center; gap: 6px; }
+        .scc-head .muted { font-size: 12px; text-align: right; }
+        .scc-hero { display: grid; gap: 6px; }
+        .scc-big { font-size: 34px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+        .scc-big.good { color: #389E0D; } .scc-big.bad { color: #CF1322; }
+        .scc-bar { position: relative; height: 10px; border-radius: 999px; background: var(--track); overflow: visible; }
+        .scc-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; }
+        .scc-fill.good { background: #52C41A; } .scc-fill.bad { background: #FF7875; }
+        .scc-tg { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #0F1B33; border-radius: 2px; }
+        .scc-cap { font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+        .scc-list { list-style: none; margin: 0; padding: 0; display: grid; }
+        .scc-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid #EEF1F6; cursor: help; }
+        .scc-label { display: grid; font-size: 14px; font-weight: 600; }
+        .scc-label small { font-size: 11.5px; font-weight: 400; color: var(--text-2); font-variant-numeric: tabular-nums; }
+        .scc-val { flex: none; }
+        .scc-val .sc-chip { font-size: 13.5px; }
+        .scc-stats { display: grid; gap: 4px; background: var(--alt); border-radius: 8px; padding: 6px 10px; }
+        .scc-stats > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 0; }
+        .scc-group .scc-stats { background: #fff; }
+        .scc-stats span { font-size: 13px; color: var(--text-2); }
+        .scc-stats span small { font-size: 11.5px; margin-left: 4px; }
+        .scc-stats b { font-size: 15px; font-variant-numeric: tabular-nums; }
+        .scc-types { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+        .scc-types th { font-size: 11.5px; color: var(--text-2); font-weight: 600; text-align: left; padding: 4px 2px; border-bottom: 1px solid var(--border); }
+        .scc-types td { padding: 5px 2px; border-bottom: 1px solid #F0F2F6; }
+        .scc-types .r { text-align: right; }
+        .scc-note { margin: 12px 0 0; font-size: 13px; color: var(--text-2); line-height: 1.6; }
         .seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--alt); border-radius: 8px; }
         .seg button { border: none; background: transparent; font: 400 13px var(--font-body); color: var(--text-2); padding: 6px 14px; border-radius: 6px; cursor: pointer; white-space: nowrap; transition: color .2s, background .2s; }
         .seg button:hover { color: var(--text); }

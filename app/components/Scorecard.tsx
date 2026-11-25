@@ -5,11 +5,12 @@
 import { useState, type ReactNode } from 'react';
 import type { Scorecard as ScorecardData, CompanyScore } from '@/app/lib/scorecard';
 import type { TimeGone } from '@/app/lib/workdays';
-import { COMPANY_COLORS, fmtInt } from '@/app/lib/format';
+import { COMPANY_COLORS, fmtInt, fmtShort } from '@/app/lib/format';
 import { SELLER_TYPE_LABEL, type SellerType } from '@/app/lib/sellerType';
 
 export type TypeStat = { type: SellerType; sellers: number; sellerDays: number; bills: number; lines: number; giv: number; niv: number };
 type Metric = 'giv' | 'niv';
+type View = 'cards' | 'tables';
 type Col = { head: string; note: string; cell: (co: string) => ReactNode; total?: () => ReactNode };
 
 const fmt1 = (n: number | null) => (n == null ? '–' : n.toLocaleString('th-TH', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
@@ -57,6 +58,26 @@ function ScoreTable({ title, desc, companies, cols, group = true }: {
   );
 }
 
+// ── มุมมองการ์ด: 1 การ์ด = 1 บริษัท ──
+const pctOf = (a: number | null | undefined, b: number | null | undefined) => (a != null && b ? (a / b) * 100 : null);
+const short = (n: number | null | undefined) => (n == null ? '–' : fmtShort(n));
+
+// ป้าย % : mode 'tg' = เทียบ Time gone (เดือนที่ยังไม่จบ) · 'idx' = เทียบ 100%
+function Chip({ p, tg, mode }: { p: number | null; tg: number; mode: 'tg' | 'idx' }) {
+  if (p == null) return <span className="muted">–</span>;
+  const good = mode === 'tg' ? p >= tg : p >= 100;
+  return <b className={`sc-chip ${good ? 'up' : 'down'}`}>{good ? '▲' : '▼'} {p.toFixed(1)}%</b>;
+}
+
+function CardRow({ label, hint, nums, children }: { label: string; hint: string; nums: ReactNode; children: ReactNode }) {
+  return (
+    <li className="scc-row" title={hint}>
+      <span className="scc-label">{label}<small>{nums}</small></span>
+      <span className="scc-val">{children}</span>
+    </li>
+  );
+}
+
 export default function Scorecard({
   sc, companies, targets, tg, monthLabel, rangeLabel, labels, typeStats, maxRangeMonths, baseFull = {},
 }: {
@@ -67,6 +88,7 @@ export default function Scorecard({
   typeStats: Record<string, TypeStat[]> | null; maxRangeMonths: number;
 }) {
   const [metric, setMetric] = useState<Metric>('giv');
+  const [view, setView] = useState<View>('cards');
   const M = metric.toUpperCase();
   const S = (co: string): CompanyScore | undefined => sc.byCompany[co];
   // รวม Group จากทุกบริษัท
@@ -136,6 +158,25 @@ export default function Scorecard({
     { head: 'Bills', note: 'จำนวนบิลขายเดือนนี้', cell: (co) => num(S(co)?.month?.bills), total: () => num(sum((s) => s.month?.bills)) },
   ];
 
+  // ── มุมมองการ์ด: ค่าของแต่ละบริษัท + Group (รวมทุกบริษัท) ──
+  const card = (co: string | null) => {
+    const one = (fn: (s: CompanyScore) => number | null | undefined) => (co ? (S(co) ? fn(S(co)!) ?? null : null) : sum((s) => fn(s)));
+    return {
+      target: co ? tgt(co) : companies.reduce((a, c) => a + tgt(c), 0),
+      giv: one((s) => s.month?.giv),
+      cur: one((s) => s.month?.[metric]),
+      base: co ? bf(co) || null : bfTotal() || null,
+      cyCur: one((s) => s.cy.cur?.[metric]), cyPrev: one((s) => s.cy.prev?.[metric]),
+      fyCur: co === 'SDO' ? one((s) => s.fy.cur?.[metric]) : null, fyPrev: co === 'SDO' ? one((s) => s.fy.prev?.[metric]) : null,
+      p3: co ? (S(co) ? avgOf(S(co)!, 'p3') : null) : companies.reduce((a, c) => a + (S(c) ? avgOf(S(c)!, 'p3') ?? 0 : 0), 0),
+      p6: co ? (S(co) ? avgOf(S(co)!, 'p6') : null) : companies.reduce((a, c) => a + (S(c) ? avgOf(S(c)!, 'p6') ?? 0 : 0), 0),
+      stores: co ? S(co)?.storesActive?.active_stores ?? null : null,
+      storesRange: co && !sc.rangeTooLong ? S(co)?.storesRange?.active_stores ?? null : null,
+      bills: one((s) => s.month?.bills),
+    };
+  };
+  const cardKeys: (string | null)[] = companies.length > 1 ? [null, ...companies] : companies; // Group ก่อน
+
   // ── 5. การเข้าพบ แยกประเภทเซลล์ ──
   const visitRows = companies.flatMap((co) => (typeStats?.[co] ?? []).filter((t) => t.bills > 0).map((t) => ({ co, t })));
 
@@ -149,15 +190,111 @@ export default function Scorecard({
             Time gone {tg.pct.toFixed(1)}% ({tg.elapsed} จาก {tg.total} วันทำงาน)
           </p>
         </div>
-        <div className="seg" role="tablist" aria-label="ตัวชี้วัด">
-          {(['giv', 'niv'] as Metric[]).map((m) => (
-            <button key={m} type="button" role="tab" aria-selected={metric === m} className={metric === m ? 'on' : ''} onClick={() => setMetric(m)}>
-              {m.toUpperCase()}
-            </button>
-          ))}
+        <div className="scc-toggles">
+          <div className="seg" role="tablist" aria-label="มุมมอง">
+            <button type="button" role="tab" aria-selected={view === 'cards'} className={view === 'cards' ? 'on' : ''} onClick={() => setView('cards')}>การ์ด</button>
+            <button type="button" role="tab" aria-selected={view === 'tables'} className={view === 'tables' ? 'on' : ''} onClick={() => setView('tables')}>ตารางละเอียด</button>
+          </div>
+          <div className="seg" role="tablist" aria-label="ตัวชี้วัด">
+            {(['giv', 'niv'] as Metric[]).map((m) => (
+              <button key={m} type="button" role="tab" aria-selected={metric === m} className={metric === m ? 'on' : ''} onClick={() => setMetric(m)}>
+                {m.toUpperCase()}
+              </button>
+            ))}
+          </div>
         </div>
       </header>
 
+      {view === 'cards' && (
+        <>
+          <div className="scc-grid">
+            {cardKeys.map((co) => {
+              const v = card(co);
+              const pT = pctOf(v.giv, v.target);
+              const types = co ? (typeStats?.[co] ?? []).filter((x) => x.bills > 0) : [];
+              return (
+                <article key={co ?? 'group'} className={`scc${co ? '' : ' scc-group'}`} style={co ? { borderTopColor: COMPANY_COLORS[co] } : undefined}>
+                  <header className="scc-head">
+                    <b>{co ? <><span className="dot" style={{ background: COMPANY_COLORS[co] }} />{co}</> : 'Group (รวม)'}</b>
+                    {!co && <span className="muted">SDO + PDC + DC</span>}
+                  </header>
+
+                  {/* Sales vs Target: แถบ % เทียบเส้น Time gone */}
+                  <div className="scc-hero">
+                    <span className="eyebrow">Sales vs Target (GIV)</span>
+                    <span className={`scc-big ${pT == null ? '' : pT >= tg.pct ? 'good' : 'bad'}`}>{pT == null ? '–' : `${pT.toFixed(1)}%`}</span>
+                    <span className="scc-bar" aria-hidden="true">
+                      <span className={`scc-fill ${pT != null && pT >= tg.pct ? 'good' : 'bad'}`} style={{ width: `${Math.min(pT ?? 0, 100)}%` }} />
+                      <span className="scc-tg" style={{ left: `${Math.min(tg.pct, 100)}%` }} />
+                    </span>
+                    <span className="scc-cap">{short(v.giv)} / {short(v.target || null)} · Time gone {tg.pct.toFixed(1)}%{pT != null ? (pT >= tg.pct ? ' · ทันเป้า' : ` · ขาด ${(tg.pct - pT).toFixed(1)}%`) : ''}</span>
+                  </div>
+
+                  <ul className="scc-list">
+                    <CardRow label="vs Base" hint="เดือนนี้ ÷ เดือนเดียวกันปีก่อนเต็มเดือน · เขียว = ถึง Time gone" nums={<>{short(v.cur)} / {short(v.base)}</>}>
+                      <Chip p={pctOf(v.cur, v.base)} tg={tg.pct} mode="tg" />
+                    </CardRow>
+                    <CardRow label="vs YA (CY)" hint={`สะสม ${labels.cy} ÷ ช่วงเดียวกันปีก่อน`} nums={<>{short(v.cyCur)} / {short(v.cyPrev)}</>}>
+                      <Chip p={pctOf(v.cyCur, v.cyPrev)} tg={tg.pct} mode="idx" />
+                    </CardRow>
+                    {co === 'SDO' && (
+                      <CardRow label="vs YA (FYTD)" hint={`ปีงบ P&G ${labels.fy} ÷ ช่วงเดียวกันปีก่อน`} nums={<>{short(v.fyCur)} / {short(v.fyPrev)}</>}>
+                        <Chip p={pctOf(v.fyCur, v.fyPrev)} tg={tg.pct} mode="idx" />
+                      </CardRow>
+                    )}
+                    <CardRow label="vs Avg 3 เดือน" hint={`เดือนนี้ ÷ เฉลี่ยต่อเดือน ${labels.p3} · เขียว = ถึง Time gone`} nums={<>{short(v.cur)} / {short(v.p3)}</>}>
+                      <Chip p={pctOf(v.cur, v.p3)} tg={tg.pct} mode="tg" />
+                    </CardRow>
+                    <CardRow label="vs Avg 6 เดือน" hint={`เดือนนี้ ÷ เฉลี่ยต่อเดือน ${labels.p6} · เขียว = ถึง Time gone`} nums={<>{short(v.cur)} / {short(v.p6)}</>}>
+                      <Chip p={pctOf(v.cur, v.p6)} tg={tg.pct} mode="tg" />
+                    </CardRow>
+                  </ul>
+
+                  <div className="scc-stats">
+                    {co && (
+                      <div title={co === 'SDO' ? `ร้านที่ยอดรวม > 0 ใน ${labels.storesP3}` : 'ร้านที่ยอดรวม > 0 เดือนนี้'}>
+                        <span>Active Stores<small>{co === 'SDO' ? '3 เดือน' : 'เดือนนี้'}</small></span>
+                        <b>{v.stores == null ? (sc.kpiReady ? '–' : 'รอข้อมูล') : fmtInt(v.stores)}</b>
+                      </div>
+                    )}
+                    {co && (
+                      <div title={`ร้านที่ยอดรวม > 0 ใน ${rangeLabel}`}>
+                        <span>Active Stores<small>ช่วงที่เลือก</small></span>
+                        <b>{sc.rangeTooLong ? <span className="muted">เกิน {maxRangeMonths} เดือน</span> : v.storesRange == null ? '–' : fmtInt(v.storesRange)}</b>
+                      </div>
+                    )}
+                    <div><span>Bills<small>เดือนนี้</small></span><b>{v.bills == null ? '–' : fmtInt(v.bills)}</b></div>
+                  </div>
+
+                  {types.length > 0 && (
+                    <table className="scc-types">
+                      <thead><tr><th>ประเภท</th><th className="r" title="บิล ÷ วันทำงานรวม">Call/Day</th><th className="r" title="บรรทัดสินค้า ÷ บิล">Line/Bill</th><th className="r" title={`${M} ÷ บิล`}>฿/Bill</th></tr></thead>
+                      <tbody>
+                        {types.map((x) => (
+                          <tr key={x.type}>
+                            <td>{SELLER_TYPE_LABEL[x.type]} <small className="muted">{x.sellers} คน</small></td>
+                            <td className="r">{fmt1(div(x.bills, x.sellerDays))}</td>
+                            <td className="r">{fmt1(div(x.lines, x.bills))}</td>
+                            <td className="r">{fmtInt(x[metric] / x.bills)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+          <p className="scc-note">
+            <b>อ่านยังไง:</b> ▲ เขียว = ดี · ▼ แดง = ต่ำกว่าเกณฑ์ ·
+            ตัวที่เทียบ <b>ทั้งเดือน</b> (Target / Base / Avg 3, 6 เดือน) ใช้เกณฑ์ <b>Time gone {tg.pct.toFixed(1)}%</b> เพราะเดือนนี้ยังไม่จบ ·
+            ตัวที่เทียบ <b>ปีก่อนช่วงเดียวกัน</b> (YA CY / FYTD) ใช้เกณฑ์ 100% ·
+            ตัวเลขเล็ก = ยอดจริง (ปีนี้ / ฐาน) · ชี้ที่แต่ละแถวเพื่อดูวิธีคิด · กด <b>ตารางละเอียด</b> เพื่อดูตัวเลขเต็ม
+          </p>
+        </>
+      )}
+
+      {view === 'tables' && (
       <div className="sc3-list">
         <ScoreTable title="1. Sales vs Target" companies={companies} cols={vsTarget}
           desc={<>ยอดขายเดือนนี้เทียบเป้าทั้งเดือนจาก Google Sheet · % สีเขียว = ถึง Time gone แล้ว (ใช้ GIV เสมอ เพราะ Target ตั้งเป็น GIV)</>} />
@@ -218,6 +355,7 @@ export default function Scorecard({
           )}
         </div>
       </div>
+      )}
 
       {!sc.kpiReady && (
         <p className="note" style={{ marginTop: 12 }}>
