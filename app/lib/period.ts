@@ -63,6 +63,12 @@ export function rangeFromParams(params: SearchParams, months: string[], latestDa
 // ยอดขายตามทีม: ใช้ทุกอย่างตามชีต รวม GIV / NIV ด้วย
 // (SDO ในชีตรวมยอดเป็นรหัสเขต เช่น 501AD01 ส่วนในระบบแยกเป็นรหัส PS / MS ย่อย จึงจับคู่รายรหัสไม่ได้ — ยอดรวมบริษัทยังใกล้เคียงกัน)
 // ข้อมูลทีมใช้แถวของเดือนล่าสุดในช่วง
+// แถวในชีตที่ไม่ใช่เซลล์ แต่เป็นร้าน (Key account) → GIV / NIV ดึงจากยอดของรหัสร้านในระบบแทนยอดในชีต
+// แสดงยอดอย่างเดียว ไม่รวมใน total และไม่หักออกจากเซลล์ที่ดูแลร้าน (ตามที่ผู้ใช้ขอ)
+export const STORE_ROWS: { seller: string; princ: string; key: string }[] = [
+  { seller: 'SS', princ: 'DUM', key: 'DC|Dum-R006261B1' }, // ตั้งงี่สุน (ยอดลงชื่อเซลล์ RC2)
+];
+
 export function buildBranchRows(targets: TargetRow[]): BranchSellerRow[] {
   const map = new Map<string, BranchSellerRow & { ym: string }>();
   for (const t of targets) {

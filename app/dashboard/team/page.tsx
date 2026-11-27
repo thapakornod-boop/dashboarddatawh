@@ -1,12 +1,12 @@
 // ยอดขายรายทีม: หัวหน้า (SM) → Sup → ลูกทีม จากชีต BEST - Estimate
 // ช่วงเดือน / บริษัท ตามหน้าภาพรวม (?from=&to=&company=) และเลือกเปลี่ยนเองในหน้านี้ได้
-import { addDays, getAvailableMonths, getBranchPrinc, getLatestDate, monthToRange } from '@/app/lib/api';
+import { addDays, getAvailableMonths, getBranchPrinc, getLatestDate, getStoreSales, monthToRange } from '@/app/lib/api';
 import { buildPrincReport, type PrincReportRow } from '@/app/lib/princReport';
 import { requireEmployee } from '@/app/lib/session';
 import { getTargets } from '@/app/lib/targets';
 import { timeGone } from '@/app/lib/workdays';
 import {
-  COMPANY_ORDER, buildBranchRows, companyFromParams, formatDate, formatRange, normalizeCompany, rangeFromParams, showBeFor,
+  COMPANY_ORDER, STORE_ROWS, buildBranchRows, companyFromParams, formatDate, formatRange, normalizeCompany, rangeFromParams, showBeFor,
 } from '@/app/lib/period';
 import { LoadingDone } from '@/app/components/Loading';
 import BranchView from '@/app/components/BranchView';
@@ -44,6 +44,20 @@ export default async function TeamSalesPage({
     givTo = addDays(rangeEnd, -1);
     if (sales) princRows = buildPrincReport(sales, targets.rows, companies);
     rows = buildBranchRows(targets.rows.filter((t) => companies.includes(normalizeCompany(t.company))));
+    // แถวร้าน (เช่น SS ตั้งงี่สุน) → ยอดจากรหัสร้านในระบบ ช่วงเดียวกับ GIV ด้านบน
+    const storeRows = STORE_ROWS.filter((s) => rows.some((r) => r.seller === s.seller && r.princ === s.princ));
+    if (storeRows.length) {
+      const sales = await getStoreSales(storeRows.map((s) => s.key), `${fromYM}-01`, rangeEnd);
+      for (const s of storeRows) {
+        const [co, card] = s.key.split('|');
+        const hit = sales.filter((x) => x.company === co && x.cardcode.toLowerCase() === card.toLowerCase());
+        for (const r of rows.filter((r) => r.seller === s.seller && r.princ === s.princ)) {
+          r.giv = hit.reduce((t, x) => t + x.giv, 0);
+          r.niv = hit.reduce((t, x) => t + x.niv, 0);
+          r.storeRef = card;
+        }
+      }
+    }
     updatedAt = targets.updatedAt;
     missing = months.filter((m) => m >= fromYM && m <= toYM && !targets.months.includes(m));
   } catch (err) {

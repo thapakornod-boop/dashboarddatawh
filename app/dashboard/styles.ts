@@ -1070,6 +1070,7 @@ export const DASHBOARD_CSS = `
         .grp-open:hover { text-decoration: underline; }
         .grp-open:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); border-radius: 4px; }
         .team-table td.seller-cell { padding-left: 28px; }
+        .store-ref { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; color: #8C5A00; background: #FFF4D6; }
         .clear-btn { height: 38px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--primary); font: 600 13px var(--font-body); cursor: pointer; }
         .clear-btn:hover { border-color: var(--primary); }
         .clear-btn:disabled { color: var(--neutral); cursor: default; border-color: var(--border); }

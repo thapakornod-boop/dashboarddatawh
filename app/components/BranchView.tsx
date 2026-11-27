@@ -21,6 +21,9 @@ export type BranchSellerRow = {
   giv: number;
   niv: number;
   order: number;
+  // แถวที่ยอดดึงจากรหัสร้าน (เช่น SS ตั้งงี่สุน = Dum-R006261B1) — แสดงยอดอย่างเดียว
+  // ยอดนี้อยู่ในยอดของเซลล์เจ้าของร้านแล้ว จึงไม่บวกเข้ายอดรวมทีม / บริษัท (กันนับซ้ำ)
+  storeRef?: string;
 };
 
 const ALL = '';
@@ -33,7 +36,10 @@ const princOf = (r: BranchSellerRow) => r.princ || NONE;
 type Agg = { target: number; be: number; giv: number; niv: number };
 function sum(rows: BranchSellerRow[]): Agg {
   return rows.reduce(
-    (s, r) => ({ target: s.target + r.target, be: s.be + r.be, giv: s.giv + r.giv, niv: s.niv + r.niv }),
+    (s, r) => ({
+      target: s.target + r.target, be: s.be + r.be,
+      giv: s.giv + (r.storeRef ? 0 : r.giv), niv: s.niv + (r.storeRef ? 0 : r.niv),
+    }),
     { target: 0, be: 0, giv: 0, niv: 0 }
   );
 }
@@ -252,6 +258,11 @@ export default function BranchView({
                       <tr key={`${r.company}|${r.seller}|${r.princ}`} className={behind(r, timeGonePct) ? 'row-behind' : ''}>
                         <td data-label="พนักงานขาย" className="seller-cell">
                           <span className="who"><span className="code">{r.seller}</span><span>{r.name}</span></span>
+                          {r.storeRef && (
+                            <span className="store-ref" title="ยอดนี้อยู่ในยอดของเซลล์ที่ดูแลร้านแล้ว จึงไม่บวกเข้ายอดรวม">
+                              ยอดร้าน {r.storeRef} · ไม่รวมใน total
+                            </span>
+                          )}
                         </td>
                         <td data-label="Princ · สาขา · ช่องทาง" className="muted">
                           <span className="dot" style={{ background: COMPANY_COLORS[r.company] }} />{r.princ} · {r.branch || '–'} · {r.channel || '–'}
