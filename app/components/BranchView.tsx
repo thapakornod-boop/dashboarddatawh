@@ -206,8 +206,10 @@ export default function BranchView({
             rowsX.push([r.company, smOf(r), supOf(r), r.princ, r.branch, r.channel, r.seller, r.name + (r.storeRef ? STORE : ''), ...nums(r)]);
             kind.push(r.storeRef ? 'store' : '');
           }
-          // ทีมที่มีหลายช่องทาง (SDO: Presale / MAS · PDC, DC: Credit / Van) → รวมแยกรายช่องทาง ก่อนรวมทั้งทีม
-          if (g.chans.length > 1) {
+        }
+        // ทีมที่มีหลายช่องทาง (SDO: Presale / MAS · PDC, DC: Credit / Van) → แถวรวมรายช่องทางติดกันใต้คนสุดท้าย ก่อน Total
+        if (g.chans.length > 1) {
+          for (const s of g.chans) {
             rowsX.push(['', g.name, `รวม ${s.name}`, '', '', s.name, '', `${s.list.length} คน`, ...nums(sum(s.list))]);
             kind.push('sup');
           }
@@ -372,16 +374,16 @@ export default function BranchView({
                           <NumberCells agg={r} timeGonePct={timeGonePct} showBe={showBe} />
                         </tr>
                       ))}
-                      {/* ทีมที่มีหลายช่องทาง → รวมแยกรายช่องทาง (Presale / MAS · Credit / Van) แล้วค่อย Total ทั้งทีม */}
-                      {g.chans.length > 1 && (
-                        <tr className="grp grp-sup grp-total">
-                          <td colSpan={2}>
-                            <span className="grp-name"><span className="grp-tag">รวม {s.name}</span>{g.name}<span className="grp-count">{s.list.length} คน</span></span>
-                          </td>
-                          <NumberCells agg={sum(s.list)} timeGonePct={timeGonePct} strong showBe={showBe} />
-                        </tr>
-                      )}
                     </Fragment>
+                  ))}
+                  {/* ทีมที่มีหลายช่องทาง → แถวรวมรายช่องทาง (Presale / MAS · Credit / Van) อยู่ติดกันใต้คนสุดท้าย ก่อน Total */}
+                  {!isClosed && g.chans.length > 1 && g.chans.map((s, i) => (
+                    <tr key={`${g.name}|sum|${s.name}`} className={`grp grp-sup grp-total${i ? ' grp-chan-next' : ''}`}>
+                      <td colSpan={2}>
+                        <span className="grp-name"><span className="grp-tag">รวม {s.name}</span>{g.name}<span className="grp-count">{s.list.length} คน</span></span>
+                      </td>
+                      <NumberCells agg={sum(s.list)} timeGonePct={timeGonePct} strong showBe={showBe} />
+                    </tr>
                   ))}
                   {!isClosed && (
                     <tr className="grp grp-sm grp-total grp-sm-total">

@@ -1080,6 +1080,7 @@ export const DASHBOARD_CSS = `
         .grp-click.is-closed .grp-caret { transform: rotate(-90deg); }
         /* แถวรวมอยู่ล่างสุดของกลุ่ม (แบบชีต): รวม Sup = ฟ้าอ่อน · รวม SM = ฟ้าเข้ม เส้นบนหนา */
         .team-table tr.grp-total td { border-top: 1px solid var(--brand-100); }
+        .team-table tr.grp-total.grp-chan-next td { border-top: 1px dashed var(--brand-100); }
         .team-table tr.grp-sm-total td { background: #DCE8FD; border-top: 2px solid var(--primary); border-bottom: 10px solid var(--surface); }
         .team-table .grp-total .grp-tag { background: var(--brand-100); color: var(--primary); }
         .team-table tr.grp-sm:not(.is-closed):not(.grp-total) td { padding-top: 8px; padding-bottom: 8px; }
