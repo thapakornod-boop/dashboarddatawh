@@ -205,7 +205,7 @@ export default function BranchView({
             rowsX.push([r.company, smOf(r), supOf(r), r.princ, r.branch, r.channel, r.seller, r.name + (r.storeRef ? STORE : ''), ...nums(r)]);
             kind.push(r.storeRef ? 'store' : '');
           }
-          {
+          if (s.list.length > 1) {
             rowsX.push(['', g.name, `รวม ${supWord(s.list)} ${s.name}`, '', '', '', '', `${s.list.length} คน`, ...nums(sum(s.list))]);
             kind.push('sup');
           }
@@ -370,8 +370,8 @@ export default function BranchView({
                           <NumberCells agg={r} timeGonePct={timeGonePct} showBe={showBe} />
                         </tr>
                       ))}
-                      {/* รวม Sup (SDO เรียก IMR) ใต้ลูกทีมทุกกลุ่ม แม้มีคนเดียว แบบชีต */}
-                      {(
+                      {/* รวม Sup (SDO เรียก IMR) ใต้ลูกทีม — กลุ่มที่มีคนเดียว ยอดเท่ากับแถวคนอยู่แล้ว ไม่ต้องมี */}
+                      {s.list.length > 1 && (
                         <tr className="grp grp-sup grp-total">
                           <td colSpan={2}>
                             <span className="grp-name"><span className="grp-tag">รวม {supWord(s.list)}</span>{s.name}<span className="grp-count">{s.list.length} คน</span></span>
