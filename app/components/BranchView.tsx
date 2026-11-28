@@ -210,7 +210,7 @@ export default function BranchView({
             kind.push('sup');
           }
         }
-        rowsX.push(['', `รวม SM ${g.name}`, '', '', '', '', '', `${g.sups.length} {supWord(g.list)} · ${g.list.length} คน`, ...nums(sum(g.list))]);
+        rowsX.push(['', `รวม SM ${g.name}`, '', '', '', '', '', `${g.sups.length} ${supWord(g.list)} · ${g.list.length} คน`, ...nums(sum(g.list))]);
         kind.push('sm');
       }
       // คอลัมน์ % (ตำแหน่งเริ่ม) → ต่ำกว่า Time gone = แดง / ถึงแล้ว = เขียว
