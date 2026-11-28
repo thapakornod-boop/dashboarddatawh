@@ -165,6 +165,7 @@ export default function BranchView({
   });
   const allClosed = groups.length > 0 && groups.every((g) => closed.has(g.name));
   const [busy, setBusy] = useState(false);
+  const numCols = showBe ? 7 : 5; // จำนวนคอลัมน์ตัวเลข (Target … Time gone)
 
   // Excel ตามตัวกรองที่เลือก: เรียงแบบชีต SM → Sup → คน · แถวรวม Sup / รวมหัวหน้า / รวมทั้งหมด
   const exportExcel = async () => {
@@ -330,51 +331,65 @@ export default function BranchView({
             </tr>
           </thead>
           <tbody>
-            {groups.map((g) => (
-              <Fragment key={g.name}>
-                {/* หัวกลุ่มหัวหน้า (SM) + ยอดรวมทีม */}
-                <tr className={`grp grp-sm grp-click${closed.has(g.name) ? ' is-closed' : ''}`} onClick={() => toggle(g.name)}>
+            {groups.map((g) => {
+              const isClosed = closed.has(g.name);
+              const smRow = (
+                <tr className={`grp grp-sm grp-click${isClosed ? ' is-closed' : ''}`} onClick={() => toggle(g.name)}>
                   <td colSpan={2}>
                     <span className="grp-name">
-                      <button type="button" className="grp-caret" aria-expanded={!closed.has(g.name)} aria-label={closed.has(g.name) ? `ขยายทีม ${g.name}` : `ย่อทีม ${g.name}`}
+                      <button type="button" className="grp-caret" aria-expanded={!isClosed} aria-label={isClosed ? `ขยายทีม ${g.name}` : `ย่อทีม ${g.name}`}
                         onClick={(e) => { e.stopPropagation(); toggle(g.name); }}>▾</button>
                       <span className="grp-tag">SM</span>{g.name}
                       <span className="grp-count">{g.sups.length} Sup · {g.list.length} คน</span>
                     </span>
                   </td>
-                  <NumberCells agg={sum(g.list)} timeGonePct={timeGonePct} strong showBe={showBe} />
+                  {/* ย่ออยู่ = แถวเดียวพร้อมยอดรวม · ขยายอยู่ = หัวชื่อทีมเฉยๆ ยอดรวมไปอยู่แถวล่างสุดของทีม (แบบชีต) */}
+                  {isClosed ? <NumberCells agg={sum(g.list)} timeGonePct={timeGonePct} strong showBe={showBe} /> : <td colSpan={numCols} className="grp-fill" />}
                 </tr>
-                {!closed.has(g.name) && g.sups.map((s) => (
-                  <Fragment key={`${g.name}|${s.name}`}>
-                    {/* Sup ที่มีลูกทีมคนเดียว ยอดรวมเท่ากับแถวคนอยู่แล้ว ไม่ต้องมีแถวหัวกลุ่ม */}
-                    {s.list.length > 1 && <tr className="grp grp-sup">
+              );
+              return (
+                <Fragment key={g.name}>
+                  {smRow}
+                  {!isClosed && g.sups.map((s) => (
+                    <Fragment key={`${g.name}|${s.name}`}>
+                      {s.list.map((r) => (
+                        <tr key={`${r.company}|${r.seller}|${r.princ}`} className={behind(r, timeGonePct) ? 'row-behind' : ''}>
+                          <td data-label="พนักงานขาย" className="seller-cell">
+                            <span className="who"><span className="code">{r.seller}</span><span>{r.name}</span></span>
+                            {r.storeRef && (
+                              <span className="store-ref" title="ยอดนี้อยู่ในยอดของเซลล์ที่ดูแลร้านแล้ว จึงไม่บวกเข้ายอดรวม">
+                                ยอดร้าน{r.storeRef.toLowerCase() === r.seller.toLowerCase() ? '' : ` ${r.storeRef}`} · ไม่รวมใน total
+                              </span>
+                            )}
+                          </td>
+                          <td data-label="Princ · สาขา · ช่องทาง" className="muted">
+                            <span className="dot" style={{ background: COMPANY_COLORS[r.company] }} />{r.princ} · {r.branch || '–'} · {r.channel || '–'}
+                          </td>
+                          <NumberCells agg={r} timeGonePct={timeGonePct} showBe={showBe} />
+                        </tr>
+                      ))}
+                      {/* รวม Sup ใต้ลูกทีม (Sup ที่มีคนเดียว ยอดเท่ากับแถวคนอยู่แล้ว ไม่ต้องมี) */}
+                      {s.list.length > 1 && (
+                        <tr className="grp grp-sup grp-total">
+                          <td colSpan={2}>
+                            <span className="grp-name"><span className="grp-tag">รวม Sup</span>{s.name}<span className="grp-count">{s.list.length} คน</span></span>
+                          </td>
+                          <NumberCells agg={sum(s.list)} timeGonePct={timeGonePct} strong showBe={showBe} />
+                        </tr>
+                      )}
+                    </Fragment>
+                  ))}
+                  {!isClosed && (
+                    <tr className="grp grp-sm grp-total grp-sm-total">
                       <td colSpan={2}>
-                        <span className="grp-name">
-                          <span className="grp-tag">Sup</span>{s.name}
-                        </span>
+                        <span className="grp-name"><span className="grp-tag">รวม SM</span>{g.name}<span className="grp-count">{g.sups.length} Sup · {g.list.length} คน</span></span>
                       </td>
-                      <NumberCells agg={sum(s.list)} timeGonePct={timeGonePct} strong showBe={showBe} />
-                    </tr>}
-                    {s.list.map((r) => (
-                      <tr key={`${r.company}|${r.seller}|${r.princ}`} className={behind(r, timeGonePct) ? 'row-behind' : ''}>
-                        <td data-label="พนักงานขาย" className="seller-cell">
-                          <span className="who"><span className="code">{r.seller}</span><span>{r.name}</span></span>
-                          {r.storeRef && (
-                            <span className="store-ref" title="ยอดนี้อยู่ในยอดของเซลล์ที่ดูแลร้านแล้ว จึงไม่บวกเข้ายอดรวม">
-                              ยอดร้าน{r.storeRef.toLowerCase() === r.seller.toLowerCase() ? '' : ` ${r.storeRef}`} · ไม่รวมใน total
-                            </span>
-                          )}
-                        </td>
-                        <td data-label="Princ · สาขา · ช่องทาง" className="muted">
-                          <span className="dot" style={{ background: COMPANY_COLORS[r.company] }} />{r.princ} · {r.branch || '–'} · {r.channel || '–'}
-                        </td>
-                        <NumberCells agg={r} timeGonePct={timeGonePct} showBe={showBe} />
-                      </tr>
-                    ))}
-                  </Fragment>
-                ))}
-              </Fragment>
-            ))}
+                      <NumberCells agg={sum(g.list)} timeGonePct={timeGonePct} strong showBe={showBe} />
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
           </tbody>
           <tfoot>
             <tr>

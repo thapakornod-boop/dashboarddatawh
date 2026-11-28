@@ -1078,6 +1078,11 @@ export const DASHBOARD_CSS = `
         .grp-caret { border: none; background: none; padding: 0 2px; width: 20px; font-size: 14px; line-height: 1; color: var(--primary); cursor: pointer; transition: transform .15s ease; }
         .grp-caret:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); border-radius: 4px; }
         .grp-click.is-closed .grp-caret { transform: rotate(-90deg); }
+        /* แถวรวมอยู่ล่างสุดของกลุ่ม (แบบชีต): รวม Sup = ฟ้าอ่อน · รวม SM = ฟ้าเข้ม เส้นบนหนา */
+        .team-table tr.grp-total td { border-top: 1px solid var(--brand-100); }
+        .team-table tr.grp-sm-total td { background: #DCE8FD; border-top: 2px solid var(--primary); border-bottom: 10px solid var(--surface); }
+        .team-table .grp-total .grp-tag { background: var(--brand-100); color: var(--primary); }
+        .team-table tr.grp-sm:not(.is-closed):not(.grp-total) td { padding-top: 8px; padding-bottom: 8px; }
         .store-ref { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; color: #8C5A00; background: #FFF4D6; }
         .clear-btn { height: 38px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--primary); font: 600 13px var(--font-body); cursor: pointer; }
         .clear-btn:hover { border-color: var(--primary); }
@@ -1087,6 +1092,7 @@ export const DASHBOARD_CSS = `
           .team-table tr.grp-sm { background: #E8F0FE; border-color: var(--brand-100); }
           .team-table tr.grp-sup { background: #F6F9FF; }
           .team-table td.seller-cell { padding-left: 0; }
+          .team-table td.grp-fill { display: none; }
           /* การ์ดแบบกะทัดรัด: Target | GIV · % เต็มแถว · BE | NIV */
           .team-table tr { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
           .team-table td { min-width: 0; }
