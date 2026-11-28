@@ -65,8 +65,9 @@ export function rangeFromParams(params: SearchParams, months: string[], latestDa
 // ข้อมูลทีมใช้แถวของเดือนล่าสุดในช่วง
 // แถวในชีตที่ไม่ใช่เซลล์ แต่เป็นร้าน (Key account) → GIV / NIV ดึงจากยอดของรหัสร้านในระบบแทนยอดในชีต
 // แสดงยอดอย่างเดียว ไม่รวมใน total และไม่หักออกจากเซลล์ที่ดูแลร้าน (ตามที่ผู้ใช้ขอ)
-export const STORE_ROWS: { seller: string; princ: string; key: string }[] = [
-  { seller: 'SS', princ: 'DUM', key: 'DC|Dum-R006261B1' }, // ตั้งงี่สุน (ยอดลงชื่อเซลล์ RC2)
+// sellers = รหัสในคอลัมน์ "รหัสพนักงานขาย" ของชีตที่หมายถึงร้านนี้ (เดิม SS ตอนนี้ชีตใส่รหัสร้านเลย)
+export const STORE_ROWS: { sellers: string[]; princ: string; key: string }[] = [
+  { sellers: ['SS', 'Dum-R006261B1'], princ: 'DUM', key: 'DC|Dum-R006261B1' }, // ตั้งงี่สุน (ยอดลงชื่อเซลล์ RC2)
 ];
 
 export function buildBranchRows(targets: TargetRow[]): BranchSellerRow[] {

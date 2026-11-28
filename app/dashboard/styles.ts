@@ -1070,6 +1070,14 @@ export const DASHBOARD_CSS = `
         .grp-open:hover { text-decoration: underline; }
         .grp-open:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); border-radius: 4px; }
         .team-table td.seller-cell { padding-left: 28px; }
+        .team-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        .team-xlsx { display: inline-flex; align-items: center; gap: 6px; }
+        .team-table thead th { position: sticky; top: 0; z-index: 2; background: var(--surface); box-shadow: 0 1px 0 var(--border); }
+        .team-table tr.grp-click { cursor: pointer; }
+        .team-table tr.grp-click:hover td { background: #DCE8FD; }
+        .grp-caret { border: none; background: none; padding: 0 2px; width: 20px; font-size: 14px; line-height: 1; color: var(--primary); cursor: pointer; transition: transform .15s ease; }
+        .grp-caret:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); border-radius: 4px; }
+        .grp-click.is-closed .grp-caret { transform: rotate(-90deg); }
         .store-ref { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; color: #8C5A00; background: #FFF4D6; }
         .clear-btn { height: 38px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--primary); font: 600 13px var(--font-body); cursor: pointer; }
         .clear-btn:hover { border-color: var(--primary); }

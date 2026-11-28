@@ -3,6 +3,8 @@
 import { Fragment, useMemo, useState } from 'react';
 import { COMPANY_COLORS, fmtInt, fmtPct, paceColor, pctOf } from '@/app/lib/format';
 import { PaceBar } from '@/app/components/ui';
+import { closeLoading, showError, showLoading, showToast } from '@/app/components/Loading';
+import { buildWorkbook, downloadBuffer, exportedAt, type XCell, type XCol } from '@/app/lib/xlsx';
 
 // ยอดขายตามทีม: ตัวกรอง บริษัท (เลือก "ทั้งหมด" ได้) / หัวหน้า (SM) / Sup / Princ → ตารางเต็มทุกคน จัดกลุ่ม SM → Sup พร้อมยอดรวมกลุ่ม
 // คอลัมน์: Target | BE | GIV MTD | NIV | % GIV เทียบ Target | % GIV เทียบ BE | Time gone
@@ -154,8 +156,96 @@ export default function BranchView({
 
   const label = [co || (companies.length > 1 ? 'ทุกบริษัท' : companies[0]), sm && `หัวหน้า ${sm}`, sup && `Sup ${sup}`, princ && princ].filter(Boolean).join(' · ');
   const reset = () => { setSm(ALL); setSup(ALL); setPrinc(ALL); setOnlyBehind(false); };
-  // เลือกหัวหน้าแล้ว หรือกรองเฉพาะคนที่ต่ำกว่า Time gone → แสดงรายคน
-  const showPeople = !!sm || onlyBehind;
+  // แสดงรายคนทันที (ไม่ต้องกด "ดูทีม") — กดแถวหัวหน้าเพื่อย่อ / ขยายทีมนั้น
+  const [closed, setClosed] = useState<Set<string>>(() => new Set());
+  const toggle = (name: string) => setClosed((s) => {
+    const n = new Set(s);
+    if (n.has(name)) n.delete(name); else n.add(name);
+    return n;
+  });
+  const allClosed = groups.length > 0 && groups.every((g) => closed.has(g.name));
+  const [busy, setBusy] = useState(false);
+
+  // Excel ตามตัวกรองที่เลือก: เรียงแบบชีต SM → Sup → คน · แถวรวม Sup / รวมหัวหน้า / รวมทั้งหมด
+  const exportExcel = async () => {
+    if (busy) return;
+    setBusy(true);
+    showLoading('กำลังทำไฟล์ Excel', 'รอสักครู่');
+    try {
+      const STORE = ' (ยอดร้าน · ไม่รวมใน total)';
+      const cols: XCol[] = [
+        { header: 'บริษัท', width: 9 },
+        { header: 'SM', width: 20 },
+        { header: 'Sup', width: 24 },
+        { header: 'Princ', width: 10 },
+        { header: 'Branch', width: 10 },
+        { header: 'Channel', width: 10 },
+        { header: 'รหัสพนักงานขาย', width: 16 },
+        { header: 'ชื่อพนักงานขาย', width: 30 },
+        { header: 'Target', width: 15, fmt: 'int' },
+        ...(showBe ? [{ header: 'BE', width: 15, fmt: 'int' } as XCol] : []),
+        { header: 'ยอดขาย GIV MTD', width: 16, fmt: 'int', bar: true },
+        { header: 'ยอดขาย NIV MTD', width: 16, fmt: 'int' },
+        { header: '% GIV เทียบ Target', width: 13, fmt: 'pct' },
+        ...(showBe ? [{ header: '% GIV เทียบ BE', width: 13, fmt: 'pct' } as XCol] : []),
+        ...(showBe ? [{ header: '% BE เทียบ Target', width: 13, fmt: 'pct' } as XCol] : []),
+      ];
+      const nums = (a: Agg): XCell[] => [
+        a.target || null, ...(showBe ? [a.be || null] : []), Math.round(a.giv), Math.round(a.niv),
+        pctOf(a.giv, a.target), ...(showBe ? [pctOf(a.giv, a.be), pctOf(a.be, a.target)] : []),
+      ];
+      const rowsX: XCell[][] = [];
+      const kind: ('sup' | 'sm' | 'store' | '')[] = [];
+      for (const g of groups) {
+        for (const s of g.sups) {
+          for (const r of s.list) {
+            rowsX.push([r.company, smOf(r), supOf(r), r.princ, r.branch, r.channel, r.seller, r.name + (r.storeRef ? STORE : ''), ...nums(r)]);
+            kind.push(r.storeRef ? 'store' : '');
+          }
+          if (s.list.length > 1) {
+            rowsX.push(['', g.name, `รวม Sup ${s.name}`, '', '', '', '', `${s.list.length} คน`, ...nums(sum(s.list))]);
+            kind.push('sup');
+          }
+        }
+        rowsX.push(['', `รวม SM ${g.name}`, '', '', '', '', '', `${g.sups.length} Sup · ${g.list.length} คน`, ...nums(sum(g.list))]);
+        kind.push('sm');
+      }
+      // คอลัมน์ % (ตำแหน่งเริ่ม) → ต่ำกว่า Time gone = แดง / ถึงแล้ว = เขียว
+      const pctStart = 8 + (showBe ? 4 : 3);
+      const pctCols = new Set(showBe ? [pctStart, pctStart + 1] : [pctStart]);
+      const kindOf = new Map(rowsX.map((r, i) => [r, kind[i]]));
+      const total = ['รวมทั้งหมด', '', '', '', '', '', '', `${filtered.length} คน`, ...nums(sum(filtered))];
+
+      const buf = await buildWorkbook([{
+        name: 'ยอดขายตามทีม',
+        title: `ยอดขายตามทีม · ${periodLabel}`,
+        info: [
+          ['ตัวกรอง', label],
+          ['Time gone', `${timeGonePct.toFixed(1)}% · % สีแดง = ต่ำกว่า Time gone · สีเขียว = ถึงแล้ว`],
+          ['ที่มา', `Google Sheet (BEST - Estimate)${sheetUpdatedAt ? ` · อัปเดต ${sheetUpdatedAt}` : ''}`],
+          ['Export เมื่อ', exportedAt()],
+        ],
+        cols, rows: rowsX, total, coColor: 0,
+        band: (r) => kindOf.get(r) === 'sup',
+        band2: (r) => kindOf.get(r) === 'sm',
+        cellStyle: (r, c) => {
+          if (kindOf.get(r) === 'store') return { font: 'FF8C5A00', fill: 'FFFFF8E6' };
+          if (!pctCols.has(c) || typeof r[c] !== 'number') return undefined;
+          return (r[c] as number) < timeGonePct ? { font: 'FFCF1322', fill: 'FFFFF1F0' } : { font: 'FF237804', fill: 'FFF0FAEB' };
+        },
+        notes: [
+          'Target / BE / GIV / NIV ตามชีต BEST - Estimate · ยอดรวมทีม = ผลรวมของคนในทีม',
+          'แถวสีเหลือง = ยอดจากรหัสร้าน (เช่น ตั้งงี่สุน) แสดงยอดอย่างเดียว ไม่รวมในยอดรวม เพราะอยู่ในยอดของเซลล์ที่ดูแลร้านแล้ว',
+        ],
+      }]);
+      downloadBuffer(buf, `ยอดขายตามทีม-${periodLabel.replace(/\s+/g, '')}${sm ? `-${sm}` : ''}.xlsx`);
+      closeLoading();
+      showToast('ดาวน์โหลดไฟล์ Excel แล้ว');
+    } catch (err) {
+      closeLoading();
+      showError('ทำไฟล์ไม่สำเร็จ', err instanceof Error ? err.message : String(err));
+    } finally { setBusy(false); }
+  };
 
   return (
     <section className="card teams">
@@ -165,6 +255,17 @@ export default function BranchView({
           <p className="card-sub">
             จาก Google Sheet (BEST - Estimate){sheetUpdatedAt ? ` · อัปเดต ${sheetUpdatedAt}` : ''} · Time gone {timeGonePct.toFixed(1)}% (ขีดบนแท่ง) · % สีแดง = ต่ำกว่า Time gone
           </p>
+        </div>
+        <div className="team-actions">
+          <button type="button" className="clear-btn" onClick={() => setClosed(allClosed ? new Set() : new Set(groups.map((g) => g.name)))} disabled={!groups.length}>
+            {allClosed ? 'ขยายทุกทีม' : 'ย่อทุกทีม'}
+          </button>
+          <button type="button" className="btn btn-primary team-xlsx" onClick={exportExcel} disabled={busy || !filtered.length} title={`ดาวน์โหลดตามตัวกรอง: ${label}`}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14" />
+            </svg>
+            ดาวน์โหลด Excel
+          </button>
         </div>
       </header>
 
@@ -232,18 +333,18 @@ export default function BranchView({
             {groups.map((g) => (
               <Fragment key={g.name}>
                 {/* หัวกลุ่มหัวหน้า (SM) + ยอดรวมทีม */}
-                <tr className="grp grp-sm">
+                <tr className={`grp grp-sm grp-click${closed.has(g.name) ? ' is-closed' : ''}`} onClick={() => toggle(g.name)}>
                   <td colSpan={2}>
                     <span className="grp-name">
+                      <button type="button" className="grp-caret" aria-expanded={!closed.has(g.name)} aria-label={closed.has(g.name) ? `ขยายทีม ${g.name}` : `ย่อทีม ${g.name}`}
+                        onClick={(e) => { e.stopPropagation(); toggle(g.name); }}>▾</button>
                       <span className="grp-tag">SM</span>{g.name}
-                      <span className="grp-count">{g.sups.length} Sup</span>
-                      {/* ยังไม่เลือกหัวหน้า = ภาพรวมรายหัวหน้า กดเพื่อเปิดดูทีมเต็ม */}
-                      {!sm && <button type="button" className="grp-open" onClick={() => { setSm(g.name); setSup(ALL); }}>ดูทีม →</button>}
+                      <span className="grp-count">{g.sups.length} Sup · {g.list.length} คน</span>
                     </span>
                   </td>
                   <NumberCells agg={sum(g.list)} timeGonePct={timeGonePct} strong showBe={showBe} />
                 </tr>
-                {showPeople && g.sups.map((s) => (
+                {!closed.has(g.name) && g.sups.map((s) => (
                   <Fragment key={`${g.name}|${s.name}`}>
                     {/* Sup ที่มีลูกทีมคนเดียว ยอดรวมเท่ากับแถวคนอยู่แล้ว ไม่ต้องมีแถวหัวกลุ่ม */}
                     {s.list.length > 1 && <tr className="grp grp-sup">
@@ -260,7 +361,7 @@ export default function BranchView({
                           <span className="who"><span className="code">{r.seller}</span><span>{r.name}</span></span>
                           {r.storeRef && (
                             <span className="store-ref" title="ยอดนี้อยู่ในยอดของเซลล์ที่ดูแลร้านแล้ว จึงไม่บวกเข้ายอดรวม">
-                              ยอดร้าน {r.storeRef} · ไม่รวมใน total
+                              ยอดร้าน{r.storeRef.toLowerCase() === r.seller.toLowerCase() ? '' : ` ${r.storeRef}`} · ไม่รวมใน total
                             </span>
                           )}
                         </td>

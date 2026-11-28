@@ -45,13 +45,15 @@ export default async function TeamSalesPage({
     if (sales) princRows = buildPrincReport(sales, targets.rows, companies);
     rows = buildBranchRows(targets.rows.filter((t) => companies.includes(normalizeCompany(t.company))));
     // แถวร้าน (เช่น SS ตั้งงี่สุน) → ยอดจากรหัสร้านในระบบ ช่วงเดียวกับ GIV ด้านบน
-    const storeRows = STORE_ROWS.filter((s) => rows.some((r) => r.seller === s.seller && r.princ === s.princ));
+    const isStoreRow = (s: (typeof STORE_ROWS)[number], r: (typeof rows)[number]) =>
+      r.princ === s.princ && s.sellers.some((x) => x.toLowerCase() === r.seller.toLowerCase());
+    const storeRows = STORE_ROWS.filter((s) => rows.some((r) => isStoreRow(s, r)));
     if (storeRows.length) {
       const sales = await getStoreSales(storeRows.map((s) => s.key), `${fromYM}-01`, rangeEnd);
       for (const s of storeRows) {
         const [co, card] = s.key.split('|');
         const hit = sales.filter((x) => x.company === co && x.cardcode.toLowerCase() === card.toLowerCase());
-        for (const r of rows.filter((r) => r.seller === s.seller && r.princ === s.princ)) {
+        for (const r of rows.filter((r) => isStoreRow(s, r))) {
           r.giv = hit.reduce((t, x) => t + x.giv, 0);
           r.niv = hit.reduce((t, x) => t + x.niv, 0);
           r.storeRef = card;

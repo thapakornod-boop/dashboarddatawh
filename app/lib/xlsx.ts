@@ -22,6 +22,8 @@ export type XSheet = {
   notes?: string[];
   coColor?: number; // index คอลัมน์ที่เป็นชื่อบริษัท → ระบายสีตามบริษัท
   band?: (row: XCell[]) => boolean; // แถวหัวกลุ่ม (พื้นฟ้าอ่อน ตัวหนา)
+  band2?: (row: XCell[]) => boolean; // แถวรวมกลุ่มใหญ่ (พื้นฟ้าเข้มกว่า ตัวหนา) เช่น รวมหัวหน้า (SM)
+  cellStyle?: (row: XCell[], col: number) => { font?: string; fill?: string } | undefined; // สีรายช่อง (เช่น % ต่ำกว่าเป้า = แดง)
 };
 
 const BRAND = 'FF1F66E5';
@@ -123,7 +125,7 @@ function addSheet(wb: Workbook, sh: XSheet) {
 
   // ── ข้อมูล ──
   const first = r + 1;
-  const paint = (rowNo: number, vals: XCell[], kind: 'data' | 'band' | 'total', zebra: boolean) => {
+  const paint = (rowNo: number, vals: XCell[], kind: 'data' | 'band' | 'band2' | 'total', zebra: boolean) => {
     vals.forEach((v, i) => {
       const col = sh.cols[i];
       const cell = ws.getCell(rowNo, i + 1);
@@ -135,7 +137,10 @@ function addSheet(wb: Workbook, sh: XSheet) {
       if (col?.fmt && FMT[col.fmt]) cell.numFmt = FMT[col.fmt];
       cell.alignment = { vertical: 'middle', horizontal: typeof v === 'number' ? 'right' : 'left' };
       cell.border = kind === 'total' ? { ...box, top: { style: 'medium', color: { argb: BRAND_DARK } } } : box;
-      cell.fill = solid(kind === 'total' ? BRAND_100 : kind === 'band' ? BRAND_50 : zebra ? ZEBRA : 'FFFFFFFF');
+      cell.fill = solid(kind === 'total' || kind === 'band2' ? BRAND_100 : kind === 'band' ? BRAND_50 : zebra ? ZEBRA : 'FFFFFFFF');
+      const st = kind !== 'total' ? sh.cellStyle?.(vals, i) : undefined;
+      if (st?.font) cell.font = { ...cell.font, color: { argb: st.font } };
+      if (st?.fill) cell.fill = solid(st.fill);
     });
   };
   if (light) {
@@ -144,7 +149,7 @@ function addSheet(wb: Workbook, sh: XSheet) {
   } else {
     sh.rows.forEach((row, i) => {
       r += 1;
-      paint(r, row, sh.band?.(row) ? 'band' : 'data', i % 2 === 1);
+      paint(r, row, sh.band2?.(row) ? 'band2' : sh.band?.(row) ? 'band' : 'data', i % 2 === 1);
     });
   }
   const lastData = r;
