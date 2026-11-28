@@ -57,6 +57,7 @@ const uniq = (values: string[]) => Array.from(new Set(values));
 // ต่ำกว่า Time gone = % GIV เทียบ Target ยังไม่ถึง % เวลาที่ผ่านไป (คนที่ "ขาด")
 // ชื่อระดับหัวหน้ากลุ่ม: SDO เรียก IMR · PDC / DC เรียก Sup
 const supWord = (list: BranchSellerRow[]) => (list[0]?.company === 'SDO' ? 'IMR' : 'Sup');
+const chanOf = (r: BranchSellerRow) => r.channel || NONE;
 const behind = (r: Agg, tg: number) => r.target > 0 && (r.giv / r.target) * 100 < tg;
 
 // showBe = false → ช่วงที่เลือกเป็นเดือนย้อนหลัง (BE เป็นค่าคาดการณ์ของเดือนปัจจุบันเท่านั้น) ซ่อน BE ทั้งหมด
@@ -152,7 +153,7 @@ export default function BranchView({
   const behindCount = useMemo(() => base.filter((r) => behind(r, timeGonePct)).length, [base, timeGonePct]);
   const filtered = useMemo(() => (onlyBehind ? base.filter((r) => behind(r, timeGonePct)) : base), [base, onlyBehind, timeGonePct]);
   const groups = useMemo(
-    () => groupInOrder(filtered, smOf).map((g) => ({ ...g, sups: groupInOrder(g.list, supOf) })),
+    () => groupInOrder(filtered, smOf).map((g) => ({ ...g, sups: groupInOrder(g.list, supOf), chans: groupInOrder(g.list, chanOf) })),
     [filtered]
   );
 
@@ -200,17 +201,18 @@ export default function BranchView({
       const rowsX: XCell[][] = [];
       const kind: ('sup' | 'sm' | 'store' | '')[] = [];
       for (const g of groups) {
-        for (const s of g.sups) {
+        for (const s of g.chans) {
           for (const r of s.list) {
             rowsX.push([r.company, smOf(r), supOf(r), r.princ, r.branch, r.channel, r.seller, r.name + (r.storeRef ? STORE : ''), ...nums(r)]);
             kind.push(r.storeRef ? 'store' : '');
           }
-          if (s.list.length > 1) {
-            rowsX.push(['', g.name, `รวม ${supWord(s.list)} ${s.name}`, '', '', '', '', `${s.list.length} คน`, ...nums(sum(s.list))]);
+          // ทีมที่มีหลายช่องทาง (SDO: Presale / MAS · PDC, DC: Credit / Van) → รวมแยกรายช่องทาง ก่อนรวมทั้งทีม
+          if (g.chans.length > 1) {
+            rowsX.push(['', g.name, `รวม ${s.name}`, '', '', s.name, '', `${s.list.length} คน`, ...nums(sum(s.list))]);
             kind.push('sup');
           }
         }
-        rowsX.push(['', `รวม SM ${g.name}`, '', '', '', '', '', `${g.sups.length} ${supWord(g.list)} · ${g.list.length} คน`, ...nums(sum(g.list))]);
+        rowsX.push(['', `Total ${g.name}`, '', '', '', '', '', `${g.sups.length} ${supWord(g.list)} · ${g.list.length} คน`, ...nums(sum(g.list))]);
         kind.push('sm');
       }
       // คอลัมน์ % (ตำแหน่งเริ่ม) → ต่ำกว่า Time gone = แดง / ถึงแล้ว = เขียว
@@ -352,7 +354,7 @@ export default function BranchView({
               return (
                 <Fragment key={g.name}>
                   {smRow}
-                  {!isClosed && g.sups.map((s) => (
+                  {!isClosed && g.chans.map((s) => (
                     <Fragment key={`${g.name}|${s.name}`}>
                       {s.list.map((r) => (
                         <tr key={`${r.company}|${r.seller}|${r.princ}`} className={behind(r, timeGonePct) ? 'row-behind' : ''}>
@@ -370,11 +372,11 @@ export default function BranchView({
                           <NumberCells agg={r} timeGonePct={timeGonePct} showBe={showBe} />
                         </tr>
                       ))}
-                      {/* รวม Sup (SDO เรียก IMR) ใต้ลูกทีม — กลุ่มที่มีคนเดียว ยอดเท่ากับแถวคนอยู่แล้ว ไม่ต้องมี */}
-                      {s.list.length > 1 && (
+                      {/* ทีมที่มีหลายช่องทาง → รวมแยกรายช่องทาง (Presale / MAS · Credit / Van) แล้วค่อย Total ทั้งทีม */}
+                      {g.chans.length > 1 && (
                         <tr className="grp grp-sup grp-total">
                           <td colSpan={2}>
-                            <span className="grp-name"><span className="grp-tag">รวม {supWord(s.list)}</span>{s.name}<span className="grp-count">{s.list.length} คน</span></span>
+                            <span className="grp-name"><span className="grp-tag">รวม {s.name}</span>{g.name}<span className="grp-count">{s.list.length} คน</span></span>
                           </td>
                           <NumberCells agg={sum(s.list)} timeGonePct={timeGonePct} strong showBe={showBe} />
                         </tr>
@@ -384,7 +386,7 @@ export default function BranchView({
                   {!isClosed && (
                     <tr className="grp grp-sm grp-total grp-sm-total">
                       <td colSpan={2}>
-                        <span className="grp-name"><span className="grp-tag">รวม SM</span>{g.name}<span className="grp-count">{g.sups.length} {supWord(g.list)} · {g.list.length} คน</span></span>
+                        <span className="grp-name"><span className="grp-tag">Total</span>{g.name}<span className="grp-count">{g.sups.length} {supWord(g.list)} · {g.list.length} คน</span></span>
                       </td>
                       <NumberCells agg={sum(g.list)} timeGonePct={timeGonePct} strong showBe={showBe} />
                     </tr>
