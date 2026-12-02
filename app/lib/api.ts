@@ -512,8 +512,10 @@ async function loadAvailableMonths(): Promise<string[]> {
     p_to: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString().slice(0, 10),
   });
   const max = Math.max(...res.byMonth.map((m) => Math.abs(Number(m.giv))), 0);
+  // เดือนปัจจุบัน (เวลาไทย) ต้องเลือกได้เสมอ แม้ต้นเดือนยอดยังน้อยกว่า 1% ของเดือนที่มากที่สุด
+  const nowYM = new Date(now.getTime() + 7 * 3600_000).toISOString().slice(0, 7);
   return res.byMonth
-    .filter((m) => Math.abs(Number(m.giv)) >= max * 0.01)
+    .filter((m) => m.ym === nowYM ? Number(m.giv) !== 0 : Math.abs(Number(m.giv)) >= max * 0.01)
     .map((m) => m.ym)
     .sort();
 }
