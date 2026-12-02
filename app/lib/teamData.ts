@@ -24,6 +24,8 @@ export function teamFiltersFromParams(params: SearchParams): TeamFilters {
 
 const up = (s: string) => (s ?? '').trim().toUpperCase();
 export const MISSING_MIN_GIV = 1000;
+// รหัสที่ตั้งใจไม่มีแถวในชีต (ไม่มีเป้า แต่ยอดนับรวมตามปกติ) → ไม่ต้องเตือนในตรวจชีต BEST
+export const IGNORE_MISSING = new Set(['700MS04']);
 
 // ── ยอดระบบรายแถว (PDC / DC) ──
 // ยอดบิลของเซลล์ × Princ (Princ จากหัวรหัสสินค้า) ลงแถวในชีตที่ Princ ตรงกัน · Princ ไม่ตรงแถวไหน → แถวแรกของเซลล์
@@ -74,7 +76,7 @@ export function missingSellers(allSheetRows: TargetRow[], sales: BranchPrincRow[
     agg.set(k, cur);
   }
   return [...agg.values()]
-    .filter((m) => m.giv >= MISSING_MIN_GIV)
+    .filter((m) => m.giv >= MISSING_MIN_GIV && !IGNORE_MISSING.has(m.seller.toUpperCase()))
     .map(({ princs, ...m }) => ({ ...m, princ: [...princs.entries()].sort((a, b) => b[1] - a[1]).map(([p]) => p).join(' / ') }))
     .sort((a, b) => b.giv - a.giv);
 }

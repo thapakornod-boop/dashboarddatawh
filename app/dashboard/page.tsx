@@ -148,7 +148,7 @@ function PaceStrip({ tg, giv, target, targetOk, targetNote, base, baseNote, perL
           <span className="bar bar-sm"><span className="bar-fill" style={{ width: `${Math.min(tg.pct, 100)}%`, background: 'var(--primary)' }} /></span>
         </span>
         <span className="kpi-cap">
-          {tg.pct >= 100 ? 'ช่วงนี้จบแล้ว Time gone = 100%' : `วันทำงาน = จันทร์–เสาร์ เริ่มนับวันที่ 3 · นับถึงเมื่อวาน (${asOf})`}
+          {tg.pct >= 100 ? 'ช่วงนี้จบแล้ว Time gone = 100%' : `วันทำงาน = จันทร์–เสาร์ วันที่ 3–28 (ปิดยอดวันที่ 28) · นับถึงเมื่อวาน (${asOf})`}
         </span>
       </div>
     </section>

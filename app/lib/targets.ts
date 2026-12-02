@@ -8,7 +8,7 @@
 // tab ใดอ่านไม่สำเร็จ → ใช้ข้อมูลที่อ่านได้ครั้งก่อนของ tab นั้น + คำเตือน (หน้าไม่ล้มทั้งหน้า)
 import { rpc, selectTable } from '@/app/lib/api';
 import { normalizeChannel } from '@/app/lib/sellerType';
-import { formatThaiMonth } from '@/app/lib/period';
+import { formatThaiMonth, isStoreRowOf, STORE_ROWS } from '@/app/lib/period';
 
 export type TargetRow = {
   ym: string;
@@ -17,6 +17,10 @@ export type TargetRow = {
   principal: string;
   target: number;
   be: number;
+  // แถวร้าน (เช่น ตั้งงี่สุน): เป้าอยู่ในเป้าของเซลล์ที่ดูแลร้านแล้ว (ฝ่ายขายยืนยัน) → target / be = 0 กันนับซ้ำทุกหน้า
+  //   ค่าจริงในชีตเก็บไว้ที่ storeTarget / storeBe สำหรับแสดงในแถวร้าน
+  storeTarget?: number;
+  storeBe?: number;
   // ข้อมูลโครงสร้างทีมจากชีต (ใช้หน้า "ยอดขายรายทีม")
   sm: string;
   sup: string;
@@ -489,7 +493,11 @@ export async function getTargets(
   const months = inRange.map(([ym]) => ym).sort();
   const updatedByMonth = Object.fromEntries(months.map((ym) => [ym, data.meta.get(ym)?.updatedAt ?? '']));
   return {
-    rows: inRange.flatMap(([, rows]) => rows),
+    rows: inRange.flatMap(([, rows]) => rows).map((r) => (
+      STORE_ROWS.some((s) => isStoreRowOf(s, { princ: r.principal, seller: r.seller }))
+        ? { ...r, target: 0, be: 0, storeTarget: r.target, storeBe: r.be }
+        : r
+    )),
     months,
     updatedAt: months.length ? updatedByMonth[months[months.length - 1]] : '',
     updatedByMonth,

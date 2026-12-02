@@ -30,7 +30,7 @@ export type BranchSellerRow = {
   niv: number;
   order: number;
   // แถวที่ยอดดึงจากรหัสร้าน (เช่น ร้านตั้งงี่สุน = Dum-R006261B1) — แสดงยอดอย่างเดียว
-  // GIV / NIV อยู่ในยอดของเซลล์เจ้าของร้านแล้ว จึงไม่บวกเข้ายอดรวมทีม / บริษัท (กันนับซ้ำ) · Target / BE ยังบวก · ไม่นับเป็น "คน"
+  // GIV / NIV อยู่ในยอดของเซลล์เจ้าของร้านแล้ว จึงไม่บวกเข้ายอดรวมทีม / บริษัท (กันนับซ้ำ) · Target / BE ก็ไม่บวก (เป้าอยู่ใน RC2 แล้ว) · ไม่นับเป็น "คน"
   storeRef?: string;
   storeLabel?: string;
   givBlank?: boolean; // ช่อง GIV ในชีตว่าง
@@ -51,7 +51,8 @@ type Agg = { target: number; be: number; giv: number; niv: number };
 function sum(rows: BranchSellerRow[]): Agg {
   return rows.reduce(
     (s, r) => ({
-      target: s.target + r.target, be: s.be + r.be,
+      // แถวร้าน (ตั้งงี่สุน): ไม่บวกทั้ง Target / BE / GIV / NIV — ฝ่ายขายยืนยันว่าเป้าและยอดรวมอยู่ใน RC2 แล้ว
+      target: s.target + (r.storeRef ? 0 : r.target), be: s.be + (r.storeRef ? 0 : r.be),
       giv: s.giv + (r.storeRef ? 0 : r.giv), niv: s.niv + (r.storeRef ? 0 : r.niv),
     }),
     { target: 0, be: 0, giv: 0, niv: 0 }
@@ -83,7 +84,7 @@ const TIP = {
   niv: 'ยอดหลังหักส่วนลด มาจากแหล่งเดียวกับ GIV ของแถวนั้น',
   pctTarget: `GIV ÷ Target × 100 · ${PACE_LEGEND}`,
   pctBe: `GIV ÷ BE × 100 · สีเทียบกับ Time gone แบบเดียวกัน`,
-  timeGone: 'วันทำงานที่ผ่านไป ÷ วันทำงานทั้งเดือน · วันทำงาน = จันทร์–เสาร์ เริ่มนับวันที่ 3 นับถึงเมื่อวาน (ยังไม่หักวันหยุดนักขัตฤกษ์) · เดือนที่จบแล้ว = 100% · เลือกหลายเดือน = รวมวันทำงานทุกเดือน',
+  timeGone: 'วันทำงานที่ผ่านไป ÷ วันทำงานทั้งเดือน · วันทำงาน = จันทร์–เสาร์ นับวันที่ 3–28 (วันที่ 28 = วันปิดยอด) นับถึงเมื่อวาน (ยังไม่หักวันหยุดนักขัตฤกษ์) · เดือนที่จบแล้ว = 100% · เลือกหลายเดือน = รวมวันทำงานทุกเดือน',
 };
 function givTip(src: GivSource, sheetUpdatedAt: string, sysPeriod: string) {
   return src === 'system'
@@ -360,7 +361,7 @@ export default function BranchView({
             ? `GIV / NIV ของ PDC / DC จากบิลในระบบ ${sysPeriod} (Princ ตามหัวรหัสสินค้า) · SDO และ Target / BE จากชีต BEST · ยอดรวมทีม = ผลรวมของแถวในทีม`
             : 'Target / BE / GIV / NIV ตามชีต BEST - Estimate · ยอดรวมทีม = ผลรวมของแถวในทีม',
           'รวมยอดเองใน Excel: กรองคอลัมน์ "ประเภทแถว" = รายคน ก่อน ไม่งั้นแถวรวมช่องทาง / รวมทีม จะถูกนับซ้ำ',
-          'แถว "ยอดร้าน" (สีเหลือง เช่น ร้านตั้งงี่สุน) GIV / NIV แสดงให้ดูอย่างเดียว ไม่รวมในยอดรวม เพราะอยู่ในยอดของเซลล์ที่ดูแลร้านแล้ว · Target / BE ของแถวนี้รวมอยู่ในยอดรวม',
+          'แถว "ยอดร้าน" (สีเหลือง เช่น ร้านตั้งงี่สุน) GIV / NIV แสดงให้ดูอย่างเดียว ไม่รวมในยอดรวม เพราะอยู่ในยอดของเซลล์ที่ดูแลร้านแล้ว · Target / BE ของแถวนี้ก็ไม่รวม (เป้าอยู่ใน RC2 แล้ว)',
           ...(onlyBehind ? [`ไฟล์นี้กรอง${BEHIND_TEXT}: Total ทีม / รวมช่องทาง / รวมทั้งหมด นับเฉพาะ ${behindPeople} คนนี้`] : []),
         ],
       }]);
@@ -517,10 +518,10 @@ export default function BranchView({
                             <span className="who"><span className="code">{r.seller}</span><span>{r.name || r.storeLabel}</span></span>
                             {r.storeRef && (
                               <span className="store-ref">
-                                ยอดร้าน{r.storeRef.toLowerCase() === r.seller.toLowerCase() ? '' : ` ${r.storeRef}`} · GIV ไม่รวมใน total
+                                ยอดร้าน{r.storeRef.toLowerCase() === r.seller.toLowerCase() ? '' : ` ${r.storeRef}`} · ไม่รวมใน total
                                 <InfoTip title={r.storeLabel ?? 'แถวยอดร้าน'}>
                                   <span>GIV / NIV ของแถวนี้มาจากบิลของรหัสร้าน {r.storeRef} ในระบบ ({sysPeriod}) แสดงให้ดูอย่างเดียว <b>ไม่บวกเข้ายอดรวม</b> เพราะอยู่ในยอดของเซลล์ที่ดูแลร้านแล้ว</span>
-                                  <span><b>Target / BE ของแถวนี้ยังบวกเข้ายอดรวม</b> (รอฝ่ายขายยืนยันว่า Target ของเซลล์รวมร้านนี้แล้วหรือยัง ถ้ารวมแล้ว Target จะถูกนับซ้ำ)</span>
+                                  <span><b>Target / BE ของแถวนี้ก็ไม่บวกเข้ายอดรวม</b> เพราะเป้าของร้านนี้รวมอยู่ในเป้า RC2 แล้ว</span>
                                   <span>แถวนี้ไม่นับเป็น &quot;คน&quot;</span>
                                 </InfoTip>
                               </span>
