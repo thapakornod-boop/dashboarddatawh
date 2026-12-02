@@ -72,7 +72,7 @@ export function openPrevMonth(): string | null {
 }
 export function monthCloseNote(): string | null {
   const ym = openPrevMonth();
-  return ym ? `${monthAbbr(ym)} ยังไม่ปิดยอด (ปิดราววันที่ 4–5)` : null;
+  return ym ? `${monthAbbr(ym)} ยังไม่ปิดยอด (PDC / DC ปิดราววันที่ 4–5)` : null;
 }
 
 // "2026-10-29" → "29/10/2026"

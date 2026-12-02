@@ -138,8 +138,8 @@ export default function CreditSellers({
             : <>ตัวเลขทั้งหน้าด้านล่าง นับเซลล์เครดิต<b>ทุกคน {sellers.length} คน</b> ในช่วงที่เลือก</>}
         </p>
         <ExportBar
-          filterLabel="ไฟล์ตามที่เห็น"
-          overviewLabel="ไฟล์เซลล์ทุกคน"
+          filterLabel="ดาวน์โหลดตาม filter"
+          overviewLabel="ดาวน์โหลดทั้งหมด"
           filterSheets={filterSheets}
           filterName={`ร้านค้าเซลล์เครดิต-ตามที่เห็น-${exportInfo.fileTag}.xlsx`}
           filterHint={`เซลล์ ${list.length} คนที่เห็นตอนนี้ (บริษัท / Princ / ค้นหา)${pickedStores?.length ? ' + ร้านของเซลล์ที่เลือก' : ''}`}

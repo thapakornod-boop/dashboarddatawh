@@ -452,12 +452,14 @@ export type CronJob = {
 export function getLastRefresh(): Promise<string | null> {
   return cached('last-refresh', async () => {
     const jobs = await getCronStatus();
-    const ok = jobs?.find((j) => j.jobname === 'dashboard-refresh')?.last_ok;
+    const job = jobs?.find((j) => j.jobname === 'dashboard-refresh');
+    const ok = job?.last_ok;
     if (!ok) return null;
     const t = new Date(new Date(ok).getTime() + 7 * 3600_000).toISOString();
     const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
     const hm = `${t.slice(11, 16)} น.`;
-    return t.slice(0, 10) === today ? hm : `${Number(t.slice(8, 10))}/${Number(t.slice(5, 7))} ${hm}`;
+    const when = t.slice(0, 10) === today ? hm : `${Number(t.slice(8, 10))}/${Number(t.slice(5, 7))} ${hm}`;
+    return job?.last_status === 'failed' ? `⚠ รอบอัปเดตล่าสุดไม่สำเร็จ (สำเร็จล่าสุด ${when})` : when;
   }).catch(() => null);
 }
 

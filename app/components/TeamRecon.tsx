@@ -9,11 +9,12 @@ import InfoTip from '@/app/components/InfoTip';
 const SHOW_MAX = 12;
 const fmtM = (n: number) => (Math.abs(n) >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)} ล้าน` : fmtInt(n));
 
-export default function TeamRecon({ recon, missing, blanks, warnings, sheetUpdated, sysFrom, sysTo, lastRefresh, noSheetText, multiMonth }: {
+export default function TeamRecon({ recon, missing, blanks, warnings, sheetUpdated, sysFrom, sysTo, lastRefresh, noSheetText, multiMonth, showCheck = true }: {
   recon: ReconRow[]; missing: MissingSeller[]; blanks: BlankGivRow[]; warnings: SheetWarning[];
   sheetUpdated: string; sysFrom: string; sysTo: string; lastRefresh: string | null;
   noSheetText: string; // เดือนในช่วงที่ชีตไม่มี (ยอดระบบนับ แต่ชีตไม่มี → ต่างมาก)
   multiMonth: boolean;
+  showCheck?: boolean; // กล่อง "ตรวจชีต BEST" แสดงเฉพาะหน้าสถานะระบบ (admin) — หน้าทีมไม่แสดง
 }) {
   const total = recon.reduce(
     (s, r) => ({ sheet: s.sheet + r.sheetGiv, sys: s.sys + r.sysGiv, miss: s.miss + r.missingGiv, n: s.n + r.missingCount }),
@@ -96,7 +97,7 @@ export default function TeamRecon({ recon, missing, blanks, warnings, sheetUpdat
       )}
 
       {/* ── ตรวจชีต BEST ── */}
-      <details className={`sheet-check${hasBad ? ' bad' : issues ? ' warn' : ' ok'}`} open={hasBad}>
+      {showCheck && <details className={`sheet-check${hasBad ? ' bad' : issues ? ' warn' : ' ok'}`} open={hasBad}>
         <summary>
           <b>ตรวจชีต BEST</b>
           {issues ? <span className="sc-count">พบ {issues} เรื่อง</span> : <span className="sc-count ok">ไม่พบปัญหา</span>}
@@ -134,7 +135,7 @@ export default function TeamRecon({ recon, missing, blanks, warnings, sheetUpdat
             )}
           </ul>
         )}
-      </details>
+      </details>}
     </section>
   );
 }

@@ -4,12 +4,15 @@
 import { redirect } from 'next/navigation';
 import { addDays, getBackfillStatus, getCronStatus, getLastRefresh, getLatestDate, getManualRefresh, getSellerAuto, type CronJob, type ManualRefresh, type SellerAuto, type SellerUnmapped } from '@/app/lib/api';
 import DataRefreshButton from '@/app/components/DataRefreshButton';
-import { targetsInfo } from '@/app/lib/targets';
+import { getTargets, sheetMonths, targetsInfo, type SheetWarning } from '@/app/lib/targets';
+import { getBranchPrinc } from '@/app/lib/api';
+import { blankGivRows, missingSellers, type BlankGivRow, type MissingSeller } from '@/app/lib/teamData';
+import TeamRecon from '@/app/components/TeamRecon';
 import { lastStangsSync, stangsInfo, type StangsSync } from '@/app/lib/stangs';
 import StangsSyncButton from '@/app/components/StangsSyncButton';
 import { requireEmployee } from '@/app/lib/session';
 import { checkHealth, REQUIRED_JOBS, type Health } from '@/app/lib/health';
-import { formatDate, formatRange, formatThaiMonth } from '@/app/lib/period';
+import { formatDate, formatRange, formatThaiMonth, todayBangkok } from '@/app/lib/period';
 import { fmtInt } from '@/app/lib/format';
 import { fmtDateTime, plainDates } from '@/app/lib/clock';
 import { LoadingDone } from '@/app/components/Loading';
@@ -56,6 +59,22 @@ function pendingReason(r: SellerUnmapped) {
   return 'ต้องตรวจเอง';
 }
 
+// ตรวจชีต BEST ของเดือนล่าสุดที่ชีตมี (ย้ายมาจากหน้ายอดขายรายทีม — ผู้ใช้ทั่วไปไม่ต้องเห็น)
+async function sheetCheck(latestDate: string): Promise<{ ym: string; warnings: SheetWarning[]; missing: MissingSeller[]; blanks: BlankGivRow[] } | null> {
+  const months = await sheetMonths();
+  const ym = months[months.length - 1];
+  if (!ym) return null;
+  const [y, m] = ym.split('-').map(Number);
+  const monthEnd = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+  const end = latestDate < monthEnd ? addDays(latestDate, 1) : monthEnd;
+  const [t, sales] = await Promise.all([getTargets(ym, ym), getBranchPrinc(`${ym}-01`, end)]);
+  return {
+    ym, warnings: t.warnings,
+    missing: sales ? missingSellers(t.rows, sales) : [],
+    blanks: sales ? blankGivRows(t.rows, sales) : [],
+  };
+}
+
 export default async function StatusPage() {
   const me = await requireEmployee();
   if (me.role !== 'admin') redirect('/dashboard');
@@ -67,6 +86,8 @@ export default async function StatusPage() {
   let sellerAuto: { recent: SellerAuto[]; pending: SellerUnmapped[] } | null = null;
   let manual: ManualRefresh | null = null;
   let lastRefresh: string | null = null;
+  let check: Awaited<ReturnType<typeof sheetCheck>> = null;
+  let checkErr = '';
   // อ่านชีตไม่ได้ไม่ให้หน้าล้ม — เก็บข้อความ error ไว้แสดง
   const settle = <T,>(p: Promise<T>) => p.then((v) => ({ v, e: '' }), (e: unknown) => ({ v: null, e: e instanceof Error ? e.message : String(e) }));
   let tRes: { v: Awaited<ReturnType<typeof targetsInfo>> | null; e: string } = { v: null, e: '' };
@@ -78,6 +99,7 @@ export default async function StatusPage() {
       checkHealth(latest), getCronStatus(), getBackfillStatus(), getSellerAuto().catch(() => null), getManualRefresh().catch(() => null),
       settle(targetsInfo()), settle(stangsInfo()), settle(lastStangsSync()), getLastRefresh(),
     ]);
+    try { check = await sheetCheck(latest); } catch (err) { checkErr = err instanceof Error ? err.message : String(err); }
   } catch (err) {
     errorMessage = err instanceof Error ? err.message : 'เกิดข้อผิดพลาด';
   }
@@ -101,7 +123,15 @@ export default async function StatusPage() {
               <ul>{health.issues.map((i) => <li key={i.text}>{i.text}</li>)}</ul>
             </div>
           )
-          : <div className="health ok" role="status"><b>✅ ข้อมูลปกติ</b> ยอดขายถึง {formatDate(health.latestDate)} · ทุกบริษัทมีข้อมูลขายเข้าตามปกติ และรอบอัปเดตอัตโนมัติทำงานปกติ</div>)}
+          : <div className="health ok" role="status"><b>✅ ข้อมูลปกติ</b> ยอดขายถึง {formatDate(health.latestDate < addDays(todayBangkok(), -1) ? health.latestDate : addDays(todayBangkok(), -1))} · ทุกบริษัทมีข้อมูลขายเข้าตามปกติ และรอบอัปเดตอัตโนมัติทำงานปกติ</div>)}
+
+        {/* ── ตรวจชีต BEST (เดือนล่าสุดที่ชีตมี) ── */}
+        {check && (
+          <TeamRecon recon={[]} missing={check.missing} blanks={check.blanks} warnings={check.warnings}
+            sheetUpdated="" sysFrom="" sysTo="" lastRefresh={lastRefresh} noSheetText="" multiMonth={false} />
+        )}
+        {check && <p className="muted" style={{ marginTop: -8 }}>ตรวจชีต BEST เดือน {formatThaiMonth(check.ym)} (เดือนล่าสุดที่ชีตมี)</p>}
+        {checkErr && <div className="health warn" role="status"><b>ตรวจชีต BEST ไม่สำเร็จ</b> {checkErr}</div>}
 
         {/* ── อัปเดตยอดขายทันที (ไม่ต้องรอรอบ 06:30 / 12:30 / 17:30) ── */}
         <section className="card">

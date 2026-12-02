@@ -1,8 +1,7 @@
 // ชิ้นส่วนที่ทุกหน้าใน /dashboard ใช้ร่วมกัน: หัวเพจสีแบรนด์ + ฟอร์มเลือกช่วงเดือน / บริษัท
 import Image from 'next/image';
-import { FilterForm, LogoutButton } from '@/app/components/Loading';
+import { FilterForm } from '@/app/components/Loading';
 import { RangePresets } from '@/app/components/RangePresets';
-import { logout } from '@/app/login/actions';
 import { COMPANY_ORDER, formatDate, formatRange, formatThaiMonth, monthCloseNote, prevYM } from '@/app/lib/period';
 
 export function IconLogout() {
@@ -28,7 +27,6 @@ export function Hero({ crumb, title, subtitle, chips }: { crumb: string; title: 
           <p>{subtitle}</p>
         </div>
         <div className="hero-side">
-          <LogoutButton action={logout} className="hero-logout"><IconLogout /><span>ออกจากระบบ</span></LogoutButton>
           <div className="hero-chips">
             {chips.map((c) => <span key={c} className="hero-chip">{c}</span>)}
           </div>
@@ -53,9 +51,12 @@ export function HealthBanner({ issues, showLink }: { issues: { level: 'warn' | '
 }
 
 // ชิปบนหัวเพจที่ทุกหน้าใช้: วันที่ของยอดขาย + "พ.ย. ยังไม่ปิดยอด" (วันที่ 1–5) + เวลารอบอัปเดตล่าสุด
+//   ยอดขายถึง = ไม่เกินเมื่อวาน (บิลของวันนี้ยังออกไม่ครบ — SDO มีบิลลงวันที่วันนี้มาก่อน)
+//   lastRefresh ขึ้นต้นด้วย ⚠ = รอบล่าสุดไม่สำเร็จ · ไม่งั้น = สำเร็จ (✓)
 export function freshChips(latestDate: string, lastRefresh?: string | null): string[] {
-  const chips = [`ยอดขายถึง ${formatDate(latestDate)}`];
-  if (lastRefresh) chips.push(`อัปเดต ${lastRefresh}`);
+  const yesterday = new Date(Date.now() + 7 * 3600_000 - 86_400_000).toISOString().slice(0, 10);
+  const chips = [`ยอดขายถึง ${formatDate(latestDate < yesterday ? latestDate : yesterday)}`];
+  if (lastRefresh) chips.push(lastRefresh.startsWith('⚠') ? lastRefresh : `✓ อัปเดตสำเร็จ ${lastRefresh}`);
   const close = monthCloseNote();
   if (close) chips.push(close);
   return chips;

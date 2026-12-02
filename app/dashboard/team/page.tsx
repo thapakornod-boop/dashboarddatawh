@@ -226,14 +226,10 @@ export default async function TeamSalesPage({
           </section>
         ))}
 
-        {!errorMessage && !sheetError && sales && (targetMonths.length > 0 || warnings.length > 0) && (
+        {!errorMessage && !sheetError && sales && recon.length > 0 && (
           <TeamRecon recon={recon} missing={missing} blanks={blanks} warnings={warnings}
             sheetUpdated={sheetUpdated} sysTo={formatDate(givTo)} sysFrom={formatDate(`${fromYM}-01`)} lastRefresh={lastRefresh}
-            noSheetText={noSheet.length ? missingText : ''} multiMonth={fromYM !== toYM} />
-        )}
-        {!errorMessage && !sheetError && !sales && warnings.length > 0 && (
-          <TeamRecon recon={[]} missing={[]} blanks={[]} warnings={warnings} sheetUpdated={sheetUpdated}
-            sysTo="" sysFrom="" lastRefresh={lastRefresh} noSheetText="" multiMonth={fromYM !== toYM} />
+            noSheetText={noSheet.length ? missingText : ''} multiMonth={fromYM !== toYM} showCheck={false} />
         )}
 
         {!errorMessage && !sheetError && (

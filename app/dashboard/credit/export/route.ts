@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
     const info: [string, string][] = [
       ['ช่วงเดือน', `${formatRange(fromYM, toYM)} (${formatDate(data.from)} – ${formatDate(data.givTo)})`],
       ['บริษัท', company === 'all' ? 'ทั้งหมด (SDO / PDC / DC)' : company],
-      ['ประเภทไฟล์', 'ไฟล์เซลล์ทุกคน — เซลล์เครดิตทุกคน ไม่ใช้ตัวกรองในหน้า'],
+      ['ประเภทไฟล์', 'ดาวน์โหลดทั้งหมด — เซลล์เครดิตทุกคน ไม่ใช้ตัวกรองในหน้า'],
       ['Export เมื่อ', exportedAt()],
     ];
     const sellers = data.sellers.map((s) => ({

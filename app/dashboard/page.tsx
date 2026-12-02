@@ -839,7 +839,7 @@ export default async function SalesOverviewPage({
         <main className="container">
           {/* ─── Filter (วางทับขอบล่างของ hero) ─── */}
           <RangeFilter months={months} fromYM={fromYM} toYM={toYM} company={companyFilter} />
-          <HealthBanner issues={healthIssues} showLink={isAdmin} />
+          {isAdmin && <HealthBanner issues={healthIssues} showLink />}
           <EarlyMonthNote show={earlyMonth} toYM={toYM} company={companyFilter} path="/dashboard" />
 
           {errorMessage && <SectionFail title="โหลดข้อมูลไม่สำเร็จ" detail={isAdmin ? errorMessage : null} isAdmin={isAdmin} />}
