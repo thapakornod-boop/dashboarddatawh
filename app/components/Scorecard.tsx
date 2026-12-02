@@ -1,6 +1,6 @@
 'use client';
 
-// Scorecard รายบริษัท — การ์ด (ค่าเริ่มต้น) หรือตารางละเอียด: 1 แถว = 1 บริษัท (+ รวมทั้งหมด) · คอลัมน์ = ตัวเลขจริงสองฝั่ง + %
+// Scorecard รายบริษัท — ภาพรวม (ค่าเริ่มต้น) หรือตารางละเอียด 7 ข้อในจอเดียว: 1 แถว = 1 บริษัท (+ รวมทั้งหมด) · คอลัมน์ = ตัวเลขจริงสองฝั่ง + %
 //   สีใช้กฎเดียวทั้งหน้า: ตัวที่เทียบ "ทั้งเดือน" (Target / ปีก่อนทั้งเดือน / เฉลี่ย 3, 6 เดือน) เทียบ Time gone (paceOf)
 //   ตัวที่เทียบ "ปีก่อนช่วงเดียวกัน" (สะสมตั้งแต่ ม.ค. / ปีงบ P&G) เทียบ 100% (paceOfIndex) แสดงเป็น +5.3%
 import { useState, type ReactNode } from 'react';
@@ -15,9 +15,8 @@ import { SECTION_FAIL_TEXT } from '@/app/components/SectionBoundary';
 
 export type TypeStat = { type: SellerType; sellers: number; sellerDays: number; bills: number; lines: number; giv: number; niv: number };
 type Metric = 'giv' | 'niv';
-type View = 'board' | 'cards' | 'tables';
-const VIEWS: [View, string][] = [['board', 'ภาพรวม'], ['cards', 'การ์ด'], ['tables', 'ตารางละเอียด']];
-type Col = { head: string; note: string; tip?: string; cell: (co: string) => ReactNode; total?: () => ReactNode };
+type View = 'board' | 'tables';
+const VIEWS: [View, string][] = [['board', 'ภาพรวม'], ['tables', 'ตารางละเอียด']];
 
 const fmt1 = (n: number | null) => (n == null ? '–' : n.toLocaleString('th-TH', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
 const div = (a: number | undefined | null, b: number | undefined | null) => (a != null && b ? a / b : null);
@@ -46,62 +45,6 @@ function YoYChip({ cur, base, sub = true }: { cur: number | null | undefined; ba
   );
 }
 
-function ScoreTable({ title, desc, tip, companies, cols, group = true }: {
-  title: string; desc: ReactNode; tip?: string; companies: string[]; cols: Col[]; group?: boolean;
-}) {
-  return (
-    <div className="sc3">
-      <div className="sc3-head">
-        <b>{title}{tip && <InfoTip title={title}>{tip}</InfoTip>}</b>
-        <span>{desc}</span>
-      </div>
-      <table className="rtable sc3-table">
-        <thead>
-          <tr>
-            <th>บริษัท</th>
-            {cols.map((c, i) => (
-              <th key={c.head} className="r">
-                <span className="sc3-th">
-                  <span className="ov-th">{c.head}{c.tip && <InfoTip title={c.head} align={i === 0 ? 'start' : 'end'}>{c.tip}</InfoTip>}</span>
-                  <small>{c.note}</small>
-                </span>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {companies.map((co) => (
-            <tr key={co}>
-              <td className="strong"><span className="dot" style={{ background: COMPANY_COLORS[co] }} />{co}</td>
-              {cols.map((c) => <td key={c.head} className="r" data-label={c.head}>{c.cell(co)}</td>)}
-            </tr>
-          ))}
-        </tbody>
-        {group && companies.length > 1 && (
-          <tfoot>
-            <tr>
-              <td className="strong">รวมทั้งหมด</td>
-              {cols.map((c) => <td key={c.head} className="r strong" data-label={c.head}>{c.total ? c.total() : ''}</td>)}
-            </tr>
-          </tfoot>
-        )}
-      </table>
-    </div>
-  );
-}
-
-function CardRow({ label, tip, nums, children }: { label: string; tip: string; nums: ReactNode; children: ReactNode }) {
-  return (
-    <li className="scc-row">
-      <span className="scc-label">
-        <span className="ov-th">{label}<InfoTip title={label}>{tip}</InfoTip></span>
-        <small>{nums}</small>
-      </span>
-      <span className="scc-val">{children}</span>
-    </li>
-  );
-}
-
 export default function Scorecard({
   sc, companies, targets, tg, monthLabel, rangeLabel, labels, typeStats, maxRangeMonths, baseFull = {}, notes = [], isAdmin = false,
 }: {
@@ -125,66 +68,12 @@ export default function Scorecard({
   };
   const avgSum = (p: 'p3' | 'p6') => companies.reduce((t, co) => t + (S(co) ? avgOf(S(co)!, p) ?? 0 : 0), 0);
   const wait = <span className="muted">{sc.kpiReady ? '–' : 'รอข้อมูล'}</span>;
-  const tgCell = () => <span className="muted">{tg.pct.toFixed(1)}%</span>;
-
   // ── 1. ยอดขายเทียบ Target (Target ตั้งเป็น GIV เสมอ) ──
   const tgt = (co: string) => targets[co]?.target ?? 0;
   const tgtSum = () => companies.reduce((t, co) => t + tgt(co), 0);
-  const vsTarget: Col[] = [
-    { head: 'Target', note: 'เป้าทั้งเดือน (GIV)', tip: TIP.target, cell: (co) => num(tgt(co) || null), total: () => num(tgtSum() || null) },
-    { head: 'ยอดขาย GIV', note: 'เดือนที่เลือก', tip: TIP.giv, cell: (co) => <b>{num(S(co)?.month?.giv)}</b>, total: () => num(sum((s) => s.month?.giv)) },
-    { head: 'Time gone', note: 'วันทำงานที่ผ่านไป ÷ ทั้งเดือน', tip: TIP.timeGone, cell: tgCell, total: tgCell },
-    {
-      head: '% ทำได้ (GIV ÷ Target)', note: 'สีเทียบ Time gone', tip: TIP.vsTarget,
-      cell: (co) => <TgChip p={pctOf(S(co)?.month?.giv, tgt(co))} tg={tg.pct} />,
-      total: () => <TgChip p={pctOf(sum((s) => s.month?.giv), tgtSum())} tg={tg.pct} />,
-    },
-  ];
-
   // ── 2. ยอดขายเทียบปีก่อน (ทั้งเดือน) แบบเดียวกับ Target ──
   const bf = (co: string) => baseFull[co]?.[metric] ?? 0;
   const bfTotal = () => companies.reduce((t, co) => t + bf(co), 0);
-  const vsBase: Col[] = [
-    { head: 'ปีก่อน (ทั้งเดือน)', note: 'เดือนเดียวกันปีก่อน เต็มเดือน', tip: TIP.base, cell: (co) => num(bf(co) || null), total: () => num(bfTotal() || null) },
-    { head: `ยอดขาย ${M}`, note: 'เดือนที่เลือก', tip: metric === 'giv' ? TIP.giv : TIP.niv, cell: (co) => <b>{num(S(co)?.month?.[metric])}</b>, total: () => num(sum((s) => s.month?.[metric])) },
-    { head: 'Time gone', note: 'วันทำงานที่ผ่านไป ÷ ทั้งเดือน', tip: TIP.timeGone, cell: tgCell, total: tgCell },
-    { head: '% เทียบปีก่อน', note: 'สีเทียบ Time gone', tip: TIP.base, cell: (co) => <TgChip p={pctOf(S(co)?.month?.[metric], bf(co))} tg={tg.pct} />, total: () => <TgChip p={pctOf(sum((s) => s.month?.[metric]), bfTotal())} tg={tg.pct} /> },
-  ];
-
-  // ── 3–4. เทียบปีก่อน ช่วงเดียวกัน (สะสม) ──
-  const yoy = (title: string, desc: ReactNode, tip: string, cur: (s: CompanyScore) => number | undefined, base: (s: CompanyScore) => number | undefined, onlySdo = false) => {
-    const cos = onlySdo ? companies.filter((c) => c === 'SDO') : companies;
-    return cos.length === 0 ? null : (
-      <ScoreTable title={title} desc={desc} tip={tip} companies={cos} group={!onlySdo} cols={[
-        { head: 'ปีก่อน (ช่วงเดียวกัน)', note: 'ถึงวันเดียวกันของปีก่อน', tip: TIP.yoySame, cell: (co) => num(S(co) ? base(S(co)!) : null), total: () => num(sum(base)) },
-        { head: `ยอดขาย ${M} ปีนี้`, note: 'สะสมถึงวันล่าสุด', cell: (co) => <b>{num(S(co) ? cur(S(co)!) : null)}</b>, total: () => num(sum(cur)) },
-        { head: 'เทียบปีก่อน', note: 'โตขึ้น / ลดลงกี่ %', tip: TIP.yoySame, cell: (co) => <YoYChip cur={S(co) ? cur(S(co)!) : null} base={S(co) ? base(S(co)!) : null} />, total: () => <YoYChip cur={sum(cur)} base={sum(base)} /> },
-      ]} />
-    );
-  };
-
-  // ── 5. เทียบค่าเฉลี่ย 3 / 6 เดือนก่อน (เดือนนี้อาจยังไม่จบ → สีเทียบ Time gone) ──
-  const vsAvg: Col[] = [
-    { head: 'เฉลี่ย 3 เดือนก่อน', note: labels.p3, tip: TIP.avgP, cell: (co) => num(S(co) ? avgOf(S(co)!, 'p3') : null), total: () => num(avgSum('p3')) },
-    { head: 'เฉลี่ย 6 เดือนก่อน', note: labels.p6, tip: TIP.avgP, cell: (co) => num(S(co) ? avgOf(S(co)!, 'p6') : null), total: () => num(avgSum('p6')) },
-    { head: `ยอดขาย ${M}`, note: 'เดือนที่เลือก', cell: (co) => <b>{num(S(co)?.month?.[metric])}</b>, total: () => num(sum((s) => s.month?.[metric])) },
-    { head: '% เทียบเฉลี่ย 3 เดือน', note: 'สีเทียบ Time gone', tip: TIP.avgP, cell: (co) => <TgChip p={pctOf(S(co)?.month?.[metric], S(co) ? avgOf(S(co)!, 'p3') : null)} tg={tg.pct} />, total: () => <TgChip p={pctOf(sum((s) => s.month?.[metric]), avgSum('p3'))} tg={tg.pct} /> },
-    { head: '% เทียบเฉลี่ย 6 เดือน', note: 'สีเทียบ Time gone', tip: TIP.avgP, cell: (co) => <TgChip p={pctOf(S(co)?.month?.[metric], S(co) ? avgOf(S(co)!, 'p6') : null)} tg={tg.pct} />, total: () => <TgChip p={pctOf(sum((s) => s.month?.[metric]), avgSum('p6'))} tg={tg.pct} /> },
-  ];
-
-  // ── 6. ร้านที่ซื้อ (Active Stores) ──
-  const stores: Col[] = [
-    {
-      head: 'ร้านที่ซื้อ (Active Stores)', note: 'SDO นับ 3 เดือน · PDC / DC นับเดือนนี้', tip: TIP.stores,
-      cell: (co) => S(co)?.storesActive ? <b>{fmtInt(S(co)!.storesActive!.active_stores)}</b> : wait,
-    },
-    {
-      head: 'ร้านที่ซื้อ ช่วงที่เลือก', note: `ยอดรวม > 0 ใน ${rangeLabel}`, tip: TIP.storesRange,
-      cell: (co) => sc.rangeTooLong ? <span className="muted">เกิน {maxRangeMonths} เดือน</span> : S(co)?.storesRange ? <b>{fmtInt(S(co)!.storesRange!.active_stores)}</b> : wait,
-    },
-    { head: 'บิล', note: 'บิลขายเดือนนี้', tip: TIP.bills, cell: (co) => num(S(co)?.month?.bills), total: () => num(sum((s) => s.month?.bills)) },
-  ];
-
   // ── มุมมองการ์ด: ค่าของแต่ละบริษัท + รวมทั้งหมด ──
   const card = (co: string | null) => {
     const one = (fn: (s: CompanyScore) => number | null | undefined) => (co ? (S(co) ? fn(S(co)!) ?? null : null) : sum((s) => fn(s)));
@@ -203,9 +92,6 @@ export default function Scorecard({
     };
   };
   const cardKeys: (string | null)[] = companies.length > 1 ? [null, ...companies] : companies; // รวมทั้งหมดก่อน
-
-  // ── 7. ประสิทธิภาพการขาย แยกประเภทเซลล์ ──
-  const visitRows = companies.flatMap((co) => (typeStats?.[co] ?? []).filter((t) => t.bills > 0).map((t) => ({ co, t })));
 
   return (
     <section className="card">
@@ -315,165 +201,90 @@ export default function Scorecard({
                 </tr>
               </tbody>
             </table>
-            <p className="bd-foot">ตัวเลขเล็กใต้ % = ยอดจริง (ปีนี้ / ตัวเทียบ) · ขีดดำบนแถบ = Time gone · ประสิทธิภาพการขายแยกประเภทเซลล์ ดูได้ที่ &quot;การ์ด&quot; หรือ &quot;ตารางละเอียด&quot;</p>
+            <p className="bd-foot">ตัวเลขเล็กใต้ % = ยอดจริง (ปีนี้ / ตัวเทียบ) · ขีดดำบนแถบ = Time gone · ประสิทธิภาพการขายแยกประเภทเซลล์ ดูได้ที่ &quot;ตารางละเอียด&quot;</p>
           </div>
         );
       })()}
 
-      {view === 'cards' && (
-        <div className="scc-grid">
-          {cardKeys.map((co) => {
-            const v = card(co);
-            const pT = pctOf(v.giv, v.target);
-            const pace = paceOf(pT, tg.pct);
-            const types = co ? (typeStats?.[co] ?? []).filter((x) => x.bills > 0) : [];
-            return (
-              <article key={co ?? 'group'} className={`scc${co ? '' : ' scc-group'}`} style={co ? { borderTopColor: COMPANY_COLORS[co] } : undefined}>
-                <header className="scc-head">
-                  <b>{co ? <><span className="dot" style={{ background: COMPANY_COLORS[co] }} />{co}</> : 'รวมทั้งหมด'}</b>
-                  {!co && <span className="muted">{companies.join(' + ')}</span>}
-                </header>
-
-                {/* ยอดขายเทียบ Target: แถบ % เทียบเส้น Time gone */}
-                <div className="scc-hero">
-                  <span className="eyebrow">ยอดขายเทียบ Target (GIV)<InfoTip title="ยอดขายเทียบ Target">{TIP.vsTarget}</InfoTip></span>
-                  <span className="scc-big" style={{ color: pT == null ? undefined : paceText(pace) }}>{pT == null ? '–' : `${pT.toFixed(1)}%`}</span>
-                  <span className="scc-bar" aria-hidden="true">
-                    <span className="scc-fill" style={{ width: `${Math.min(Math.max(pT ?? 0, 0), 100)}%`, background: paceFillOf(pace) }} />
-                    {tg.pct > 0 && <span className="scc-tg" style={{ left: `${Math.min(tg.pct, 100)}%` }} />}
-                  </span>
-                  <span className="scc-cap">
-                    {short(v.giv)} / {short(v.target || null)} · Time gone {tg.pct.toFixed(1)}%
-                    {pT == null || pace === 'none' ? '' : pace === 'ok' ? ' · ทันเวลา' : ` · ช้ากว่า Time gone ${(tg.pct - pT).toFixed(1)} จุด`}
-                  </span>
-                </div>
-
-                <ul className="scc-list">
-                  <CardRow label="เทียบปีก่อน (ทั้งเดือน)" tip={TIP.base} nums={<>{short(v.cur)} / {short(v.base)}</>}>
-                    <TgChip p={pctOf(v.cur, v.base)} tg={tg.pct} />
-                  </CardRow>
-                  <CardRow label="เทียบปีก่อน ช่วงเดียวกัน" tip={`${TIP.yoySame} · ${TIP.cy}`} nums={<>สะสม {labels.cy} · {short(v.cyCur)} / {short(v.cyPrev)}</>}>
-                    <YoYChip cur={v.cyCur} base={v.cyPrev} />
-                  </CardRow>
-                  {co === 'SDO' && (
-                    <CardRow label="เทียบปีก่อน ปีงบ P&G" tip={`${TIP.yoySame} · ${TIP.fy}`} nums={<>{labels.fy} · {short(v.fyCur)} / {short(v.fyPrev)}</>}>
-                      <YoYChip cur={v.fyCur} base={v.fyPrev} />
-                    </CardRow>
-                  )}
-                  <CardRow label="เทียบเฉลี่ย 3 เดือนก่อน" tip={TIP.avgP} nums={<>{labels.p3} · {short(v.cur)} / {short(v.p3)}</>}>
-                    <TgChip p={pctOf(v.cur, v.p3)} tg={tg.pct} />
-                  </CardRow>
-                  <CardRow label="เทียบเฉลี่ย 6 เดือนก่อน" tip={TIP.avgP} nums={<>{labels.p6} · {short(v.cur)} / {short(v.p6)}</>}>
-                    <TgChip p={pctOf(v.cur, v.p6)} tg={tg.pct} />
-                  </CardRow>
-                </ul>
-
-                <div className="scc-stats">
-                  {co && (
-                    <div>
-                      <span className="ov-th">ร้านที่ซื้อ<small>{co === 'SDO' ? `3 เดือน (${labels.storesP3})` : 'เดือนนี้'}</small><InfoTip title="ร้านที่ซื้อ (Active Stores)">{TIP.stores}</InfoTip></span>
-                      <b>{v.stores == null ? (sc.kpiReady ? '–' : 'รอข้อมูล') : fmtInt(v.stores)}</b>
-                    </div>
-                  )}
-                  {co && (
-                    <div>
-                      <span className="ov-th">ร้านที่ซื้อ<small>ช่วงที่เลือก</small><InfoTip title="ร้านที่ซื้อ ช่วงที่เลือก">{TIP.storesRange}</InfoTip></span>
-                      <b>{sc.rangeTooLong ? <span className="muted">เกิน {maxRangeMonths} เดือน</span> : v.storesRange == null ? '–' : fmtInt(v.storesRange)}</b>
-                    </div>
-                  )}
-                  <div>
-                    <span className="ov-th">บิล<small>เดือนนี้</small><InfoTip title="บิล">{TIP.bills}</InfoTip></span>
-                    <b>{v.bills == null ? '–' : fmtInt(v.bills)}</b>
-                  </div>
-                </div>
-
-                {types.length > 0 && (
-                  <table className="scc-types">
-                    <thead>
-                      <tr>
-                        <th><span className="ov-th">ประเภท<InfoTip title="ประสิทธิภาพการขาย">{TIP.productivity}</InfoTip></span></th>
-                        <th className="r">บิล / วัน<small className="ov-sub">นับวันที่มีบิล</small></th>
-                        <th className="r">รายการ / บิล</th>
-                        <th className="r">บาท / บิล</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {types.map((x) => (
-                        <tr key={x.type}>
-                          <td>{SELLER_TYPE_LABEL[x.type]} <small className="muted">{x.sellers} คน</small></td>
-                          <td className="r">{fmt1(div(x.bills, x.sellerDays))}</td>
-                          <td className="r">{fmt1(div(x.lines, x.bills))}</td>
-                          <td className="r">{fmtInt(x[metric] / x.bills)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </article>
-            );
-          })}
-        </div>
-      )}
-
-      {view === 'tables' && (
-      <div className="sc3-list">
-        <ScoreTable title="1. ยอดขายเทียบ Target" companies={companies} cols={vsTarget} tip={TIP.vsTarget}
-          desc={<>ยอดขายเดือนที่เลือก ({monthLabel}) เทียบเป้าทั้งเดือนจากชีต BEST · ใช้ GIV เสมอ เพราะ Target ตั้งเป็น GIV</>} />
-
-        <ScoreTable title="2. ยอดขายเทียบปีก่อน (ทั้งเดือน)" companies={companies} cols={vsBase} tip={TIP.base}
-          desc={<>{M} เดือนที่เลือก เทียบยอดเดือนเดียวกันของปีก่อน <b>เต็มเดือน</b> (แบบเดียวกับ Target)</>} />
-
-        {yoy('3. เทียบปีก่อน ช่วงเดียวกัน · สะสมตั้งแต่ ม.ค.', <>{M} สะสม {labels.cy} เทียบช่วงวันเดียวกันของปีก่อน</>, `${TIP.yoySame} · ${TIP.cy}`, (s) => s.cy.cur?.[metric], (s) => s.cy.prev?.[metric])}
-
-        {yoy('4. เทียบปีก่อน ช่วงเดียวกัน · ปีงบ P&G (SDO)', <>{M} สะสมตามปีงบ P&amp;G เริ่ม ก.ค. ({labels.fy}) เทียบช่วงเดียวกันของปีก่อน · ใช้กับ SDO เท่านั้น</>, `${TIP.yoySame} · ${TIP.fy}`, (s) => s.fy.cur?.[metric], (s) => s.fy.prev?.[metric], true)}
-
-        <ScoreTable title="5. เทียบค่าเฉลี่ย 3 / 6 เดือนก่อน" companies={companies} cols={vsAvg} tip={TIP.avgP}
-          desc={<>เฉลี่ย = ยอดรวม 3 / 6 เดือนเต็มก่อนหน้า ÷ จำนวนเดือน · % = เดือนนี้ ÷ ค่าเฉลี่ย × 100</>} />
-
-        <ScoreTable title="6. ร้านที่ซื้อ (Active Stores)" companies={companies} cols={stores} tip={TIP.stores}
-          desc={<>จำนวนร้านไม่ซ้ำที่ยอดซื้อรวม &gt; 0 (1 ร้านนับ 1 ไม่ว่าซื้อกี่บิล) · SDO นับ 3 เดือน ({labels.storesP3}) · PDC / DC นับเดือนนี้ ไม่รวมเอกสาร RFCCA</>} />
-
-        <div className="sc3">
-          <div className="sc3-head">
-            <b>7. ประสิทธิภาพการขาย · แยกประเภทเซลล์<InfoTip title="ประสิทธิภาพการขาย">{TIP.productivity}</InfoTip></b>
-            <span>Credit / Van / Presale วันทำงานไม่เท่ากัน จึงคิดแยก · บิล / วัน นับเฉพาะวันที่มีบิล</span>
-          </div>
-          {!typeStats ? (
-            <p className="empty">
-              {SECTION_FAIL_TEXT}
-              {isAdmin && <code className="ov-code">ยังไม่มีข้อมูลรายเซลล์ (dashboard_kpi_seller · supabase/seller_kpi.sql)</code>}
-            </p>
-          ) : (
-            <table className="rtable sc3-table">
+      {view === 'tables' && (() => {
+        const vals = cardKeys.map((co) => ({ co, v: card(co) }));
+        type V = ReturnType<typeof card>;
+        type Line = { label: ReactNode; cell: (v: V, co: string | null) => ReactNode };
+        const typesOf = (co: string | null) => (co ? (typeStats?.[co] ?? []).filter((x) => x.bills > 0) : []);
+        const allTypes = [...new Set(companies.flatMap((co) => typesOf(co).map((x) => x.type)))];
+        const secs: { title: string; tip: string; note: ReactNode; lines: Line[] }[] = [
+          { title: 'ยอดขายเทียบ Target', tip: TIP.vsTarget, note: 'ใช้ GIV เสมอ (Target ตั้งเป็น GIV)', lines: [
+            { label: 'Target (เป้าทั้งเดือน)', cell: (v) => num(v.target || null) },
+            { label: 'ยอดขาย GIV', cell: (v) => <b>{num(v.giv)}</b> },
+            { label: <>% ทำได้ <small>Time gone {tg.pct.toFixed(1)}%</small></>, cell: (v) => <TgChip p={pctOf(v.giv, v.target || null)} tg={tg.pct} /> },
+          ] },
+          { title: 'เทียบปีก่อน (ทั้งเดือน)', tip: TIP.base, note: 'ปีก่อนเต็มเดือน แบบเดียวกับ Target', lines: [
+            ...(metric === 'niv' ? [{ label: 'ยอดขาย NIV', cell: (v: V) => <b>{num(v.cur)}</b> }] : []),
+            { label: 'ปีก่อน เต็มเดือน', cell: (v) => num(v.base) },
+            { label: '% เทียบปีก่อน', cell: (v) => <TgChip p={pctOf(v.cur, v.base)} tg={tg.pct} /> },
+          ] },
+          { title: 'ปีก่อน ช่วงเดียวกัน', tip: `${TIP.yoySame} · ${TIP.cy}`, note: `สะสม ${labels.cy}`, lines: [
+            { label: 'ปีก่อน (ถึงวันเดียวกัน)', cell: (v) => num(v.cyPrev) },
+            { label: `ปีนี้ ${M}`, cell: (v) => <b>{num(v.cyCur)}</b> },
+            { label: 'โต / ลด', cell: (v) => <YoYChip cur={v.cyCur} base={v.cyPrev} sub={false} /> },
+          ] },
+          ...(companies.includes('SDO') ? [{ title: 'ปีงบ P&G (SDO)', tip: `${TIP.yoySame} · ${TIP.fy}`, note: `เริ่ม ก.ค. · ${labels.fy}`, lines: [
+            { label: 'ปีก่อน (ถึงวันเดียวกัน)', cell: (v: V) => num(v.fyPrev) },
+            { label: `ปีนี้ ${M}`, cell: (v: V) => <b>{num(v.fyCur)}</b> },
+            { label: 'โต / ลด', cell: (v: V) => <YoYChip cur={v.fyCur} base={v.fyPrev} sub={false} /> },
+          ] as Line[] }] : []),
+          { title: 'เทียบค่าเฉลี่ย 3 / 6 เดือนก่อน', tip: TIP.avgP, note: 'เฉลี่ย = ยอดรวมเดือนเต็ม ÷ จำนวนเดือน', lines: [
+            { label: <>เฉลี่ย 3 เดือน <small>{labels.p3}</small></>, cell: (v) => num(v.p3) },
+            { label: <>เฉลี่ย 6 เดือน <small>{labels.p6}</small></>, cell: (v) => num(v.p6) },
+            { label: '% เทียบเฉลี่ย 3 เดือน', cell: (v) => <TgChip p={pctOf(v.cur, v.p3)} tg={tg.pct} /> },
+            { label: '% เทียบเฉลี่ย 6 เดือน', cell: (v) => <TgChip p={pctOf(v.cur, v.p6)} tg={tg.pct} /> },
+          ] },
+          { title: 'ร้านที่ซื้อ (Active Stores)', tip: TIP.stores, note: 'ร้านไม่ซ้ำที่ยอดรวม > 0', lines: [
+            { label: <>ร้านที่ซื้อ <small>SDO 3 เดือน · PDC / DC เดือนนี้</small></>, cell: (v, co) => (!co ? '–' : v.stores == null ? wait : <b>{fmtInt(v.stores)}</b>) },
+            { label: <>ร้านที่ซื้อ ช่วงที่เลือก <small>{rangeLabel}</small></>, cell: (v, co) => (!co ? '–' : sc.rangeTooLong ? <span className="muted">เกิน {maxRangeMonths} เดือน</span> : v.storesRange == null ? wait : <b>{fmtInt(v.storesRange)}</b>) },
+            { label: 'บิล (เดือนนี้)', cell: (v) => num(v.bills) },
+          ] },
+          { title: 'ประสิทธิภาพการขาย', tip: TIP.productivity, note: <>แยกประเภทเซลล์ · ตัวเลข = บิล / วัน · รายการ / บิล · บาท / บิล ({M}) · นับเฉพาะวันที่มีบิล</>, lines: allTypes.length === 0 ? [{ label: '–', cell: () => <span className="muted">–</span> }] : allTypes.map((t) => ({
+            label: SELLER_TYPE_LABEL[t],
+            cell: (_v: V, co: string | null) => {
+              const x = typesOf(co).find((y) => y.type === t);
+              return x ? <span className="sm-eff"><b>{fmt1(div(x.bills, x.sellerDays))}</b> · {fmt1(div(x.lines, x.bills))} · {fmtInt(x[metric] / x.bills)}</span> : <span className="muted">–</span>;
+            },
+          })) },
+        ];
+        return (
+          <div className="sm-wrap">
+            <table className="sm">
+              <colgroup><col className="sm-c1" /><col className="sm-c2" />{vals.map(({ co }) => <col key={co ?? 'group'} />)}</colgroup>
               <thead>
                 <tr>
-                  <th>บริษัท · ประเภท</th>
-                  <th className="r"><span className="sc3-th">เซลล์<small>ที่มีบิล</small></span></th>
-                  <th className="r"><span className="sc3-th">วันที่มีบิล<small>เฉลี่ย / คน</small></span></th>
-                  <th className="r"><span className="sc3-th">บิล<small>จำนวนบิล</small></span></th>
-                  <th className="r"><span className="sc3-th">บิล / วัน<small>นับวันที่มีบิล</small></span></th>
-                  <th className="r"><span className="sc3-th">รายการ / บิล<small>บรรทัดสินค้า ÷ บิล</small></span></th>
-                  <th className="r"><span className="sc3-th">บาท / บิล<small>{M} ÷ บิล</small></span></th>
+                  <th colSpan={2} className="sm-corner">ตัวชี้วัด · {monthLabel}</th>
+                  {vals.map(({ co }) => (
+                    <th key={co ?? 'group'} className={co ? '' : 'sm-group'} style={{ borderTopColor: co ? COMPANY_COLORS[co] : '#0F2A6B' }}>{co ?? 'รวมทั้งหมด'}</th>
+                  ))}
                 </tr>
               </thead>
-              <tbody>
-                {visitRows.map(({ co, t }, i) => (
-                  <tr key={`${co}|${t.type}`} className={i > 0 && visitRows[i - 1].co !== co ? 'sc3-break' : ''}>
-                    <td className="strong"><span className="dot" style={{ background: COMPANY_COLORS[co] }} />{co} · {SELLER_TYPE_LABEL[t.type]}</td>
-                    <td className="r" data-label="เซลล์ที่มีบิล">{fmtInt(t.sellers)}</td>
-                    <td className="r" data-label="วันที่มีบิลเฉลี่ย / คน">{fmt1(div(t.sellerDays, t.sellers))}</td>
-                    <td className="r" data-label="บิล">{fmtInt(t.bills)}</td>
-                    <td className="r strong" data-label="บิล / วัน (นับวันที่มีบิล)">{fmt1(div(t.bills, t.sellerDays))}</td>
-                    <td className="r strong" data-label="รายการ / บิล">{fmt1(div(t.lines, t.bills))}</td>
-                    <td className="r" data-label="บาท / บิล">{t.bills ? fmtInt(t[metric] / t.bills) : '–'}</td>
-                  </tr>
-                ))}
-              </tbody>
+              {secs.map((s, si) => (
+                <tbody key={s.title} className={si % 2 ? 'sm-alt' : ''}>
+                  {s.lines.map((l, i) => (
+                    <tr key={i}>
+                      {i === 0 && (
+                        <th scope="rowgroup" rowSpan={s.lines.length} className="sm-title">
+                          <span className="ov-th">{si + 1}. {s.title}<InfoTip title={s.title}>{s.tip}</InfoTip></span>
+                          <small>{s.note}</small>
+                        </th>
+                      )}
+                      <td className="sm-label">{l.label}</td>
+                      {vals.map(({ co, v }) => <td key={co ?? 'group'} className={`r${co ? '' : ' sm-group'}`}>{l.cell(v, co)}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
             </table>
-          )}
-        </div>
-      </div>
-      )}
+            {!typeStats && <p className="note ov-note">ข้อ 7: {SECTION_FAIL_TEXT}{isAdmin && <code className="ov-code">ยังไม่มีข้อมูลรายเซลล์ (dashboard_kpi_seller · supabase/seller_kpi.sql)</code>}</p>}
+          </div>
+        );
+      })()}
 
       {!sc.kpiReady && (
         <p className="note" style={{ marginTop: 12 }}>

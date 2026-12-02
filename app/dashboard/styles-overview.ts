@@ -114,4 +114,36 @@ export const OVERVIEW_CSS = `
           .bd-cell { padding: 10px 4px; }
           .bd-cell small { white-space: normal; font-size: 11.5px; line-height: 1.35; }
         }
+
+        /* ── Scorecard ตารางละเอียด: 7 ข้อในตารางเดียว (หัวข้อ = กลุ่มแถว · คอลัมน์ = บริษัท) ── */
+        .sm-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        .sm { width: 100%; min-width: 760px; border-collapse: collapse; table-layout: fixed; font-size: 14px; font-variant-numeric: tabular-nums; }
+        .sm col.sm-c1 { width: 19%; } .sm col.sm-c2 { width: 19%; }
+        .sm thead th { font-size: 16px; font-weight: 700; text-align: right; padding: 8px 10px; border-top: 4px solid var(--primary); border-bottom: 1px solid var(--border); background: var(--surface); }
+        .sm thead th.sm-group { background: #F6F9FF; }
+        .sm thead th.sm-corner { text-align: left; border-top-color: transparent; font-size: 13px; font-weight: 600; color: var(--text-2); }
+        .sm tbody { border-top: 2px solid var(--border); }
+        .sm tbody.sm-alt { background: #FAFBFD; }
+        .sm td, .sm th { padding: 4px 10px; vertical-align: middle; }
+        .sm td.r { text-align: right; white-space: nowrap; }
+        .sm td.sm-group { background: rgba(31, 102, 229, .04); }
+        .sm .sm-title { text-align: left; font-size: 14px; font-weight: 700; color: var(--text); vertical-align: top; padding-top: 7px; }
+        .sm .sm-title small { display: block; font-size: 11.5px; font-weight: 400; color: var(--text-2); margin-top: 2px; line-height: 1.35; }
+        .sm .sm-label { font-size: 13px; color: var(--text-2); }
+        .sm .sm-label small { font-size: 11px; margin-left: 4px; }
+        .sm td b { color: var(--text); }
+        .sm .sc-chip { font-size: 13.5px; padding: 1px 8px; }
+        .sm-types { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 10px; }
+        .sm-types small { color: var(--text-2); font-size: 11px; }
+        @media (max-width: 640px) {
+          .sm { min-width: 0; width: 640px; font-size: 13px; }
+          .sm col.sm-c1 { width: 96px; } .sm col.sm-c2 { width: 112px; }
+          .sm td, .sm th { padding: 4px 6px; }
+          .sm thead th { font-size: 14px; }
+          .sm .sm-title { font-size: 12.5px; }
+          .sm .sm-title small, .sm .sm-label small { display: none; }
+          .sm .sm-label { position: sticky; left: 0; z-index: 1; background: var(--surface); font-size: 12px; box-shadow: 1px 0 0 var(--border); }
+          .sm tbody.sm-alt .sm-label { background: #FAFBFD; }
+          .sm .sc-chip { font-size: 12.5px; padding: 1px 6px; }
+        }
 `;
