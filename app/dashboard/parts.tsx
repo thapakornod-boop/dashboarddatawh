@@ -70,7 +70,7 @@ export function EarlyMonthNote({ show, toYM, company, path }: { show: boolean; t
   const q = new URLSearchParams({ from: prev, to: prev, ...(company !== 'all' ? { company } : {}) });
   return (
     <div className="early-note" role="status">
-      <span><b>เดือนนี้เพิ่งเริ่ม</b> · Time gone ยังเป็น 0% (เริ่มนับวันทำงานวันที่ 3) สีของ % จึงยังเป็นสีเทา</span>
+      <span><b>เดือนนี้เพิ่งเริ่ม</b> · Time gone ยังเป็น 0% (เริ่มนับวันทำงานวันที่ 3)</span>
       <a href={`${path}?${q}`}>ดู {formatThaiMonth(prev)} →</a>
     </div>
   );

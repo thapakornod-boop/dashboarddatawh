@@ -86,4 +86,32 @@ export const OVERVIEW_CSS = `
         .ov-trend-table { margin-top: 10px; font-size: 13px; }
         .ov-trend-table summary { cursor: pointer; color: var(--primary); font-weight: 600; width: fit-content; border-radius: 6px; }
         .ov-trend-table table { margin-top: 8px; }
+
+        /* ── Scorecard มุมมอง "ภาพรวม": แถว = ตัวชี้วัด · คอลัมน์ = บริษัท · ตัวเลขใหญ่ พื้นสีตามผล ── */
+        .bd-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        .bd { width: 100%; min-width: 640px; border-collapse: separate; border-spacing: 6px; table-layout: fixed; font-variant-numeric: tabular-nums; }
+        .bd thead th { font-size: 20px; font-weight: 700; text-align: center; padding: 10px 6px; border-top: 5px solid var(--primary); border-radius: 10px 10px 0 0; background: var(--surface); color: var(--text); }
+        .bd thead th.bd-group { background: #F6F9FF; }
+        .bd thead th.bd-corner { border-top-color: transparent; text-align: left; font-size: 13px; font-weight: 600; color: var(--text-2); width: 23%; }
+        .bd tbody th { text-align: left; vertical-align: middle; padding: 8px 6px 8px 0; font-size: 15px; font-weight: 600; color: var(--text); }
+        .bd tbody th small { display: block; font-size: 12px; font-weight: 400; color: var(--text-2); margin-top: 2px; }
+        .bd-cell { text-align: center; vertical-align: middle; padding: 12px 8px; border-radius: 10px; background: var(--alt); }
+        .bd-cell.ok { background: #F6FFED; } .bd-cell.warn { background: #FFFBE6; } .bd-cell.bad { background: #FFF1F0; } .bd-cell.none { background: var(--alt); }
+        .bd-cell.bd-na { color: #BFBFBF; font-size: 20px; }
+        .bd-cell.bd-plain { background: var(--alt); }
+        .bd-num { display: block; font-size: 28px; font-weight: 700; line-height: 1.15; white-space: nowrap; }
+        .bd-main .bd-num { font-size: 36px; }
+        .bd-count .bd-num { font-size: 24px; color: var(--text); }
+        .bd-cell small { display: block; margin-top: 4px; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+        .bd-cell .scc-bar { display: block; margin: 8px 4px 2px; }
+        .bd-foot { margin: 6px 6px 0; font-size: 12.5px; color: var(--text-2); }
+        @media (max-width: 640px) {
+          .bd { min-width: 560px; border-spacing: 4px; }
+          .bd thead th { font-size: 16px; }
+          .bd thead th.bd-corner, .bd tbody th { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+          .bd tbody th { font-size: 13.5px; }
+          .bd-num { font-size: 22px; } .bd-main .bd-num { font-size: 26px; } .bd-count .bd-num { font-size: 19px; }
+          .bd-cell { padding: 10px 4px; }
+          .bd-cell small { white-space: normal; font-size: 11.5px; line-height: 1.35; }
+        }
 `;

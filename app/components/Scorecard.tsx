@@ -15,7 +15,8 @@ import { SECTION_FAIL_TEXT } from '@/app/components/SectionBoundary';
 
 export type TypeStat = { type: SellerType; sellers: number; sellerDays: number; bills: number; lines: number; giv: number; niv: number };
 type Metric = 'giv' | 'niv';
-type View = 'cards' | 'tables';
+type View = 'board' | 'cards' | 'tables';
+const VIEWS: [View, string][] = [['board', 'ภาพรวม'], ['cards', 'การ์ด'], ['tables', 'ตารางละเอียด']];
 type Col = { head: string; note: string; tip?: string; cell: (co: string) => ReactNode; total?: () => ReactNode };
 
 const fmt1 = (n: number | null) => (n == null ? '–' : n.toLocaleString('th-TH', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
@@ -112,7 +113,7 @@ export default function Scorecard({
   notes?: string[]; isAdmin?: boolean;
 }) {
   const [metric, setMetric] = useState<Metric>('giv');
-  const [view, setView] = useState<View>('cards');
+  const [view, setView] = useState<View>('board');
   const M = metric.toUpperCase();
   const S = (co: string): CompanyScore | undefined => sc.byCompany[co];
   // รวมทุกบริษัท
@@ -217,8 +218,9 @@ export default function Scorecard({
         </div>
         <div className="scc-toggles">
           <div className="seg" role="tablist" aria-label="มุมมอง">
-            <button type="button" role="tab" aria-selected={view === 'cards'} className={view === 'cards' ? 'on' : ''} onClick={() => setView('cards')}>การ์ด</button>
-            <button type="button" role="tab" aria-selected={view === 'tables'} className={view === 'tables' ? 'on' : ''} onClick={() => setView('tables')}>ตารางละเอียด</button>
+            {VIEWS.map(([v, label]) => (
+              <button key={v} type="button" role="tab" aria-selected={view === v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{label}</button>
+            ))}
           </div>
           <div className="seg" role="tablist" aria-label="ตัวชี้วัด">
             {(['giv', 'niv'] as Metric[]).map((m) => (
@@ -235,6 +237,88 @@ export default function Scorecard({
         <PaceLegend index />
       </div>
       {notes.map((n) => <p key={n} className="note ov-note">{n}</p>)}
+
+      {view === 'board' && (() => {
+        const vals = cardKeys.map((co) => ({ co, v: card(co) }));
+        type V = ReturnType<typeof card>;
+        // แถว = ตัวชี้วัด · คอลัมน์ = บริษัท · ตัวเลขใหญ่ + พื้นสีตามผล อ่านได้จากไกล
+        const rows: { label: string; sub: string; tip: string; kind: 'tg' | 'yoy'; pair: (v: V, co: string | null) => [number | null, number | null] | null; bar?: boolean }[] = [
+          { label: 'ยอดขายเทียบ Target', sub: 'GIV ÷ เป้าทั้งเดือน', tip: TIP.vsTarget, kind: 'tg', pair: (v) => [v.giv, v.target || null], bar: true },
+          { label: 'เทียบปีก่อน (ทั้งเดือน)', sub: `${M} ÷ ปีก่อนเต็มเดือน`, tip: TIP.base, kind: 'tg', pair: (v) => [v.cur, v.base] },
+          { label: 'โต / ลด เทียบปีก่อน', sub: `สะสม ${labels.cy} ช่วงเดียวกัน`, tip: `${TIP.yoySame} · ${TIP.cy}`, kind: 'yoy', pair: (v) => [v.cyCur, v.cyPrev] },
+          ...(companies.includes('SDO') ? [{ label: 'โต / ลด ปีงบ P&G', sub: `SDO เท่านั้น · ${labels.fy}`, tip: `${TIP.yoySame} · ${TIP.fy}`, kind: 'yoy' as const, pair: (v: V, co: string | null) => (co === 'SDO' ? [v.fyCur, v.fyPrev] as [number | null, number | null] : null) }] : []),
+          { label: 'เทียบเฉลี่ย 3 เดือนก่อน', sub: labels.p3, tip: TIP.avgP, kind: 'tg', pair: (v) => [v.cur, v.p3] },
+          { label: 'เทียบเฉลี่ย 6 เดือนก่อน', sub: labels.p6, tip: TIP.avgP, kind: 'tg', pair: (v) => [v.cur, v.p6] },
+        ];
+        return (
+          <div className="bd-wrap">
+            <table className="bd">
+              <thead>
+                <tr>
+                  <th className="bd-corner">ตัวชี้วัด</th>
+                  {vals.map(({ co }) => (
+                    <th key={co ?? 'group'} className={co ? '' : 'bd-group'} style={{ borderTopColor: co ? COMPANY_COLORS[co] : '#0F2A6B' }}>
+                      {co ?? 'รวมทั้งหมด'}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.label} className={r.bar ? 'bd-main' : ''}>
+                    <th scope="row">
+                      <span className="ov-th">{r.label}<InfoTip title={r.label}>{r.tip}</InfoTip></span>
+                      <small>{r.sub}</small>
+                    </th>
+                    {vals.map(({ co, v }) => {
+                      const pr = r.pair(v, co);
+                      if (!pr || pr[0] == null || !pr[1]) return <td key={co ?? 'group'} className="bd-cell bd-na">–</td>;
+                      const [cur, base] = pr;
+                      const p = (cur / base) * 100;
+                      const pace = r.kind === 'tg' ? paceOf(p, tg.pct) : paceOfIndex(p);
+                      return (
+                        <td key={co ?? 'group'} className={`bd-cell ${pace}`}>
+                          <b className="bd-num" style={{ color: paceText(pace) }}>
+                            {r.kind === 'yoy' ? `${p >= 100 ? '▲' : '▼'} ${fmtYoY(p)}` : `${p.toFixed(1)}%`}
+                          </b>
+                          {r.bar && (
+                            <span className="scc-bar" aria-hidden="true">
+                              <span className="scc-fill" style={{ width: `${Math.min(Math.max(p, 0), 100)}%`, background: paceFillOf(pace) }} />
+                              {tg.pct > 0 && <span className="scc-tg" style={{ left: `${Math.min(tg.pct, 100)}%` }} />}
+                            </span>
+                          )}
+                          <small>{short(cur)} / {short(base)}</small>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+                <tr className="bd-count">
+                  <th scope="row">
+                    <span className="ov-th">ร้านที่ซื้อ<InfoTip title="ร้านที่ซื้อ (Active Stores)">{TIP.stores}</InfoTip></span>
+                    <small>SDO 3 เดือน ({labels.storesP3}) · PDC / DC เดือนนี้</small>
+                  </th>
+                  {vals.map(({ co, v }) => (
+                    <td key={co ?? 'group'} className="bd-cell bd-plain">
+                      <b className="bd-num">{!co ? '–' : v.stores == null ? (sc.kpiReady ? '–' : 'รอข้อมูล') : fmtInt(v.stores)}</b>
+                    </td>
+                  ))}
+                </tr>
+                <tr className="bd-count">
+                  <th scope="row">
+                    <span className="ov-th">บิล<InfoTip title="บิล">{TIP.bills}</InfoTip></span>
+                    <small>บิลขายเดือนนี้</small>
+                  </th>
+                  {vals.map(({ co, v }) => (
+                    <td key={co ?? 'group'} className="bd-cell bd-plain"><b className="bd-num">{v.bills == null ? '–' : fmtInt(v.bills)}</b></td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+            <p className="bd-foot">ตัวเลขเล็กใต้ % = ยอดจริง (ปีนี้ / ตัวเทียบ) · ขีดดำบนแถบ = Time gone · ประสิทธิภาพการขายแยกประเภทเซลล์ ดูได้ที่ &quot;การ์ด&quot; หรือ &quot;ตารางละเอียด&quot;</p>
+          </div>
+        );
+      })()}
 
       {view === 'cards' && (
         <div className="scc-grid">
