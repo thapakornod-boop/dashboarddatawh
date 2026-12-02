@@ -25,7 +25,7 @@ export function teamFiltersFromParams(params: SearchParams): TeamFilters {
 const up = (s: string) => (s ?? '').trim().toUpperCase();
 export const MISSING_MIN_GIV = 1000;
 // รหัสที่ตั้งใจไม่มีแถวในชีต (ไม่มีเป้า แต่ยอดนับรวมตามปกติ) → ไม่ต้องเตือนในตรวจชีต BEST
-export const IGNORE_MISSING = new Set(['700MS04']);
+export const IGNORE_MISSING = new Set(['700MS04', 'CCR002']);
 
 // ── ยอดระบบรายแถว (PDC / DC) ──
 // ยอดบิลของเซลล์ × Princ (Princ จากหัวรหัสสินค้า) ลงแถวในชีตที่ Princ ตรงกัน · Princ ไม่ตรงแถวไหน → แถวแรกของเซลล์
@@ -82,7 +82,7 @@ export function missingSellers(allSheetRows: TargetRow[], sales: BranchPrincRow[
 }
 
 // ── แถวที่มีรหัสแต่ช่อง GIV ในชีตว่าง ──
-// ไม่นับเดือนที่ GIV ว่างทั้งแท็บ (มีคำเตือนแยกแล้ว) · แสดงเมื่อมี Target หรือมียอดในระบบ ≥ 1,000
+// ไม่นับเดือนที่ GIV ว่างทั้งแท็บ (มีคำเตือนแยกแล้ว) · แสดงเฉพาะรหัสที่มียอดในระบบ ≥ 1,000 (ไม่มียอด = ช่องว่างถูกแล้ว ไม่ต้องเตือน)
 export type BlankGivRow = { company: string; seller: string; princ: string; months: string[]; target: number; sysGiv: number | null };
 export function blankGivRows(rangeRows: TargetRow[], sales: BranchPrincRow[]): BlankGivRow[] {
   const byMonth = new Map<string, TargetRow[]>();
@@ -103,7 +103,7 @@ export function blankGivRows(rangeRows: TargetRow[], sales: BranchPrincRow[]): B
     out.set(k, cur);
   }
   return [...out.values()]
-    .filter((b) => b.target > 0 || (b.sysGiv ?? 0) >= MISSING_MIN_GIV)
+    .filter((b) => (b.sysGiv ?? 0) >= MISSING_MIN_GIV)
     .sort((a, b) => (b.sysGiv ?? 0) - (a.sysGiv ?? 0) || b.target - a.target);
 }
 
