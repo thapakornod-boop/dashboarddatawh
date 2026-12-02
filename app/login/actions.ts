@@ -5,7 +5,7 @@
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { rpc } from '@/app/lib/api';
-import { createToken, REMEMBER_DAYS, SESSION_COOKIE, SESSION_HOURS } from '@/app/lib/session';
+import { SESSION_COOKIE, sessionCookie } from '@/app/lib/session';
 
 export type LoginResult = { ok: true; name: string } | { ok: false; error: string };
 
@@ -32,14 +32,8 @@ export async function login(input: { code: string; idCard: string; remember: boo
   if (res.status === 'inactive') return { ok: false, error: 'บัญชีนี้ถูกปิดสิทธิ์เข้าระบบ กรุณาติดต่อผู้ดูแลระบบ' };
 
   // จดจำฉัน = cookie อยู่ 30 วัน / ไม่ติ๊ก = cookie หายเมื่อปิดเบราว์เซอร์ (และหมดอายุใน 8 ชม.)
-  const maxAge = input.remember ? REMEMBER_DAYS * 24 * 3600 : SESSION_HOURS * 3600;
-  (await cookies()).set(SESSION_COOKIE, createToken(res.code!, maxAge), {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    path: '/',
-    ...(input.remember ? { maxAge } : {}),
-  });
+  // ระหว่างใช้งาน proxy.ts ต่ออายุให้เองเมื่อเหลือไม่ถึงครึ่ง · cookie มีแค่รหัสพนักงาน ไม่มีเลขบัตร
+  (await cookies()).set(sessionCookie(res.code!, input.remember));
   return { ok: true, name: res.full_name ?? '' };
 }
 

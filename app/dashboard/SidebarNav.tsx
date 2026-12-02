@@ -58,13 +58,14 @@ function IconPulse() {
 }
 
 // เพิ่มเมนูใหม่ในอนาคต = เพิ่มรายการตรงนี้ (admin = เห็นเฉพาะ role admin)
+//   short = ชื่อสั้นสำหรับแถบเมนูล่างบนมือถือ (ช่องแคบ ห้ามตัดกลางคำ)
 const ITEMS = [
-  { href: '/dashboard', label: 'ภาพรวมยอดขาย', icon: <IconChart /> },
-  { href: '/dashboard/team', label: 'ยอดขายรายทีม', icon: <IconTeam /> },
-  { href: '/dashboard/stores', label: 'ยอดขายรายร้าน', icon: <IconStore /> },
-  { href: '/dashboard/credit', label: 'ร้านเครดิต', icon: <IconCredit /> },
-  { href: '/dashboard/stangs', label: 'STANGS KPI', icon: <IconCheck /> },
-  { href: '/dashboard/status', label: 'สถานะระบบ', icon: <IconPulse />, admin: true },
+  { href: '/dashboard', label: 'ภาพรวมยอดขาย', short: 'ภาพรวม', icon: <IconChart /> },
+  { href: '/dashboard/team', label: 'ยอดขายรายทีม', short: 'ทีม', icon: <IconTeam /> },
+  { href: '/dashboard/stores', label: 'ยอดขายรายร้าน', short: 'ร้าน', icon: <IconStore /> },
+  { href: '/dashboard/credit', label: 'ร้านเครดิต', short: 'เครดิต', icon: <IconCredit /> },
+  { href: '/dashboard/stangs', label: 'STANGS KPI', short: 'STANGS', icon: <IconCheck /> },
+  { href: '/dashboard/status', label: 'สถานะระบบ', short: 'สถานะ', icon: <IconPulse />, admin: true },
 ];
 
 // end = ต่อท้ายเมนู (เช่นปุ่มออกจากระบบที่แสดงเฉพาะแถบล่างบนมือถือ)
@@ -86,7 +87,8 @@ export default function SidebarNav({ isAdmin = false, end }: { isAdmin?: boolean
         return (
           <Link key={item.href} href={item.href + suffix} className={`sb-item${active ? ' active' : ''}`}
             aria-current={active ? 'page' : undefined} title={item.label}>
-            {item.icon}<span className="sb-label">{item.label}</span>
+            {item.icon}
+            <span className="sb-label"><span className="sb-long">{item.label}</span><span className="sb-short">{item.short}</span></span>
           </Link>
         );
       })}

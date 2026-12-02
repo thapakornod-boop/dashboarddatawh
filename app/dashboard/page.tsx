@@ -2,6 +2,7 @@ import {
   getLG014Summary,
   getLatestDate,
   getAvailableMonths,
+  getLastRefresh,
   monthToRange,
   shiftYears,
   addDays,
@@ -18,21 +19,26 @@ import { BranchSales, type BranchTarget } from '@/app/components/BranchSales';
 import ScorecardView, { type TypeStat } from '@/app/components/Scorecard';
 import { SELLER_TYPES, sellerTypeOf, type SellerType } from '@/app/lib/sellerType';
 import {
-  COMPANY_COLORS, fmtInt, fmtNum, fmtPct, fmtShort, paceColor, pctOf,
+  COMPANY_COLORS, PACE_LEGEND, fmtInt, fmtNum, fmtPct, paceColor, pctOf,
 } from '@/app/lib/format';
 import { PaceBar } from '@/app/components/ui';
 import { LoadingDone } from '@/app/components/Loading';
 import { requireEmployee } from '@/app/lib/session';
 import CompanyShare, { CompanyPrincRow, type SellerTarget } from '@/app/components/CompanyShare';
 import {
-  COMPANY_ORDER, companyFromParams, formatDate, formatRange, formatThaiMonth, monthAbbr,
-  normalizeCompany, rangeFromParams, shiftYM, showBeFor,
+  COMPANY_ORDER, companyFromParams, currentYMBangkok, formatDate, formatRange, formatThaiMonth, isPartialMonth, monthAbbr,
+  monthCloseNote, normalizeCompany, periodLabel, rangeFromParams, shiftYM, showBeFor,
 } from '@/app/lib/period';
-import { HealthBanner, Hero, RangeFilter } from './parts';
+import { EarlyMonthNote, freshChips, HealthBanner, Hero, RangeFilter } from './parts';
 import SectionNav from '@/app/components/SectionNav';
 import { checkHealth, type HealthIssue } from '@/app/lib/health';
-
-type TrendPoint = { month: string; GIV: number; NIV: number };
+import InfoTip from '@/app/components/InfoTip';
+import PaceLegend from '@/app/components/PaceLegend';
+import OverviewTrend, { type TrendPoint } from '@/app/components/OverviewTrend';
+import OverviewExport, { type ExportSheet } from '@/app/components/OverviewExport';
+import SectionBoundary, { SectionFail } from '@/app/components/SectionBoundary';
+import { rank as branchRank } from '@/app/lib/branchOrder';
+import { TIP } from '@/app/lib/overviewTips';
 
 function sumGIVNIV(rows: LG014SellerRow[]) {
   return rows.reduce(
@@ -82,174 +88,160 @@ const IconClock = () => <Svg><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 
 const IconTarget = () => <Svg><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" /></Svg>;
 const IconTrend = () => <Svg><path d="M3 17l6-6 4 4 8-8" /><path d="M15 7h6v6" /></Svg>;
 
-// ── กราฟแนวโน้ม: GIV เส้นทึบสีเข้ม / NIV เส้นประสีเทา (สีบริษัทสงวนไว้ให้วงล้อมบริษัท) ──
-function TrendLineChart({ points }: { points: TrendPoint[] }) {
-  const w = 1100, h = 260, padL = 60, padR = 64, padT = 16, padB = 32;
-  const innerW = w - padL - padR;
-  const innerH = h - padT - padB;
-  const maxVal = Math.max(...points.map((p) => Math.max(p.NIV, p.GIV)), 1);
-  const stepX = points.length > 1 ? innerW / (points.length - 1) : 0;
-  // ช่วงคร่อมปี → ใส่ปีท้ายชื่อเดือน เช่น "ธ.ค. 25"
-  const multiYear = new Set(points.map((p) => p.month.slice(0, 4))).size > 1;
+// ฐานปีก่อนของช่วงที่เลือก: full = ยอดเดือนเดียวกันของปีก่อน "ทั้งเดือน" (เทียบแบบเดียวกับ Target)
+//   hasPrev = มียอดปีก่อนอย่างน้อยบางเดือน · ok = ทุกเดือนในช่วงมียอดปีก่อน (ไม่ครบไม่คิด % กัน % สูงเกินจริง)
+type BaseStat = { full: GivNiv; fullLabel: string; hasPrev: boolean; ok: boolean };
 
-  const xFor = (i: number) => padL + i * stepX;
-  const yFor = (v: number) => padT + (1 - v / maxVal) * innerH;
-  const buildPath = (key: 'NIV' | 'GIV') =>
-    points.map((p, i) => `${i === 0 ? 'M' : 'L'}${xFor(i)},${yFor(p[key])}`).join(' ');
-  const last = points.length - 1;
-
-  return (
-    <figure className="trend">
-      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="ยอดขายรายเดือน GIV และ NIV">
-        {[0, 0.25, 0.5, 0.75, 1].map((t) => {
-          const y = padT + (1 - t) * innerH;
-          return (
-            <g key={t}>
-              <line x1={padL} y1={y} x2={w - padR} y2={y} stroke="#F0F0F3" strokeWidth={1} />
-              <text x={padL - 10} y={y + 4} textAnchor="end" className="axis">{fmtShort(maxVal * t)}</text>
-            </g>
-          );
-        })}
-        <path d={buildPath('NIV')} fill="none" stroke="#94A0B4" strokeWidth={2} strokeDasharray="6 5" />
-        <path d={buildPath('GIV')} fill="none" stroke="#1F66E5" strokeWidth={2.5} strokeLinejoin="round" />
-        {points.map((p, i) => (
-          <g key={p.month}>
-            <circle cx={xFor(i)} cy={yFor(p.NIV)} r={4} fill="#FFFFFF" stroke="#94A0B4" strokeWidth={2} />
-            <circle cx={xFor(i)} cy={yFor(p.GIV)} r={4.5} fill="#FFFFFF" stroke="#1F66E5" strokeWidth={2.5} />
-            {/* พื้นที่ hover ใหญ่กว่าจุด — tooltip แบบ native */}
-            <rect x={xFor(i) - Math.max(stepX / 2, 20)} y={padT} width={Math.max(stepX, 40)} height={innerH} fill="transparent">
-              <title>{`${formatThaiMonth(p.month)}\nGIV ${fmtNum(p.GIV)}\nNIV ${fmtNum(p.NIV)}`}</title>
-            </rect>
-            <text x={xFor(i)} y={h - 10} textAnchor="middle" className="axis">
-              {multiYear ? `${monthAbbr(p.month)} ${p.month.slice(2, 4)}` : monthAbbr(p.month)}
-            </text>
-          </g>
-        ))}
-        {last >= 0 && (
-          <>
-            <text x={xFor(last) + 10} y={yFor(points[last].GIV) + 4} className="direct">GIV</text>
-            <text x={xFor(last) + 10} y={yFor(points[last].NIV) + 4} className="direct muted">NIV</text>
-          </>
-        )}
-      </svg>
-      <figcaption className="legend">
-        <span><i className="legend-line" /> GIV</span>
-        <span><i className="legend-line dashed" /> NIV</span>
-        <span className="muted">ชี้ที่เดือนเพื่อดูตัวเลข</span>
-      </figcaption>
-    </figure>
-  );
+// "ม.ค. – พ.ย. 2025 (11 เดือน)" ถ้าเดือนติดกัน ไม่งั้นแสดงรายชื่อ (ยาวเกินตัดท้าย)
+function monthsText(ms: string[], all: string[]) {
+  if (ms.length <= 2) return ms.map(formatThaiMonth).join(', ');
+  const idx = ms.map((m) => all.indexOf(m));
+  const together = idx.every((v, i) => i === 0 || v === idx[i - 1] + 1);
+  if (together) return `${formatRange(ms[0], ms[ms.length - 1])} (${ms.length} เดือน)`;
+  return `${ms.slice(0, 3).map(formatThaiMonth).join(', ')}${ms.length > 3 ? ` และอีก ${ms.length - 3} เดือน` : ''}`;
 }
 
-/// ฐานปีก่อนของช่วงที่เลือก: mtd = ถึงวันเดียวกันของปีก่อน · full = ทั้งเดือน / ทั้งช่วงของปีก่อน
-// split = ช่วงที่เลือกมีเดือนปัจจุบัน (ยังไม่จบ) → mtd กับ full ต่างกัน ต้องแสดงทั้งคู่
-type BaseStat = { mtd: GivNiv; full: GivNiv; mtdLabel: string; fullLabel: string; hasPrev: boolean; split: boolean };
-
-/// ── KPI แถวบน: Target → Base → Time gone · ตัวเลขยอด / เป้าตัวใหญ่ ให้เห็นชัดว่าเทียบอะไรกับอะไร ──
-function PaceStrip({ tg, giv, target, base }: { tg: TimeGone; giv: number; target: number; base: BaseStat }) {
-  const achieved = pctOf(giv, target);
-  // Base = ยอดปีก่อน "ทั้งเดือน" (เหมือน Target) → สีเทียบ Time gone
-  const vsBase = base.hasPrev ? pctOf(giv, base.full.GIV) : null;
+/// ── KPI แถวบน: Target → ปีก่อน → Time gone · ตัวเลขยอด / เป้าตัวใหญ่ ให้เห็นชัดว่าเทียบอะไรกับอะไร ──
+function PaceStrip({ tg, giv, target, targetOk, targetNote, base, baseNote, perLabel, nMonths }: {
+  tg: TimeGone; giv: number; target: number; targetOk: boolean; targetNote: string | null;
+  base: BaseStat; baseNote: string | null; perLabel: string; nMonths: number;
+}) {
+  const achieved = targetOk ? pctOf(giv, target) : null;
+  // ปีก่อน = ยอด "ทั้งเดือน" (เหมือน Target) → สีเทียบ Time gone
+  const vsBase = base.ok ? pctOf(giv, base.full.GIV) : null;
+  const asOf = `${Number(tg.asOf.slice(8, 10))} ${monthAbbr(tg.asOf.slice(0, 7))}`;
   return (
     <section className="card kpis kpis-3">
       <div className="kpi">
-        <span className="kpi-top"><span className="kpi-ic"><IconTarget /></span><span className="eyebrow">GIV เทียบ Target</span></span>
+        <span className="kpi-top"><span className="kpi-ic"><IconTarget /></span><span className="eyebrow">GIV เทียบ Target</span><InfoTip title="GIV เทียบ Target">{TIP.vsTarget}</InfoTip></span>
         <div className="kpi-pair">
-          <span><small>ยอดทำได้ (MTD)</small><b>{fmtInt(giv)}</b></span>
-          <span><small>Target ทั้งเดือน</small><b className="kpi-goal">{target ? fmtInt(target) : '–'}</b></span>
+          <span><small>ยอดทำได้ · {perLabel}</small><b>{fmtInt(giv)}</b></span>
+          <span><small>{nMonths > 1 ? `Target รวม ${nMonths} เดือน` : 'Target ทั้งเดือน'}</small><b className="kpi-goal">{target ? fmtInt(target) : '–'}</b></span>
         </div>
         <span className="kpi-pct">
           <b style={{ color: paceColor(achieved, tg.pct) }}>{fmtPct(achieved)}</b>
           <PaceBar pct={achieved} timeGonePct={tg.pct} size="sm" />
         </span>
+        {targetNote && <span className="kpi-cap ov-warn">{targetNote}</span>}
       </div>
       <div className="kpi">
-        <span className="kpi-top"><span className="kpi-ic"><IconTrend /></span><span className="eyebrow">GIV เทียบ Base</span></span>
+        <span className="kpi-top"><span className="kpi-ic"><IconTrend /></span><span className="eyebrow">GIV เทียบปีก่อน (ทั้งเดือน)</span><InfoTip title="GIV เทียบปีก่อน (ทั้งเดือน)">{TIP.base}</InfoTip></span>
         <div className="kpi-pair">
-          <span><small>ยอดทำได้ (MTD)</small><b>{fmtInt(giv)}</b></span>
-          <span><small>Base</small><b className="kpi-goal">{base.hasPrev ? fmtInt(base.full.GIV) : '–'}</b></span>
+          <span><small>ยอดทำได้ · {perLabel}</small><b>{fmtInt(giv)}</b></span>
+          <span><small>ปีก่อน (ทั้งเดือน)</small><b className="kpi-goal">{base.hasPrev ? fmtInt(base.full.GIV) : '–'}</b></span>
         </div>
         <span className="kpi-pct">
           <b style={{ color: paceColor(vsBase, tg.pct) }}>{fmtPct(vsBase)}</b>
           <PaceBar pct={vsBase} timeGonePct={tg.pct} size="sm" />
         </span>
-        <span className="kpi-cap">Base = {base.fullLabel}</span>
+        <span className="kpi-cap">ปีก่อน = {base.fullLabel}</span>
+        {baseNote && <span className="kpi-cap ov-warn">{baseNote}</span>}
       </div>
       <div className="kpi">
-        <span className="kpi-top"><span className="kpi-ic"><IconClock /></span><span className="eyebrow">Time gone</span></span>
+        <span className="kpi-top"><span className="kpi-ic"><IconClock /></span><span className="eyebrow">Time gone</span><InfoTip title="Time gone" align="end">{TIP.timeGone}</InfoTip></span>
         <div className="kpi-pair">
           <span><small>วันทำงานที่ผ่านไป</small><b>{tg.elapsed} วัน</b></span>
-          <span><small>วันทำงานทั้งเดือน</small><b className="kpi-goal">{tg.total} วัน</b></span>
+          <span><small>{nMonths > 1 ? 'วันทำงานทั้งช่วง' : 'วันทำงานทั้งเดือน'}</small><b className="kpi-goal">{tg.total} วัน</b></span>
         </div>
         <span className="kpi-pct">
           <b>{tg.pct.toFixed(1)}%</b>
           <span className="bar bar-sm"><span className="bar-fill" style={{ width: `${Math.min(tg.pct, 100)}%`, background: 'var(--primary)' }} /></span>
         </span>
-        <span className="kpi-cap">นับถึง {formatDate(tg.asOf)} · จ.–ส. เริ่มนับวันที่ 3</span>
+        <span className="kpi-cap">
+          {tg.pct >= 100 ? 'ช่วงนี้จบแล้ว Time gone = 100%' : `วันทำงาน = จันทร์–เสาร์ เริ่มนับวันที่ 3 · นับถึงเมื่อวาน (${asOf})`}
+        </span>
       </div>
     </section>
   );
 }
 
-// แถว "เทียบ": ฐานที่เทียบ | ยอดของฐาน | ยอด MTD | % (MTD ÷ ฐาน)
-// tgPct = ฐานเป็นเป้า (Target / BE) → สี % เทียบ Time gone + แท่ง · ไม่ใส่ = ฐานปีก่อน → เขียวเมื่อ ≥ 100%
-function VsRow({ label, sub, cur, base, tgPct, missing }: {
-  label: string; sub?: string; cur: number; base: number; tgPct?: number; missing?: string;
+// ── ตัวเลขที่ผู้บริหารถามบ่อย (เลือกเดือนปัจจุบันเดือนเดียว และมี Target): ยังขาดเป้า · ต้องขายวันละ · คาดการณ์ปิดเดือน ──
+function ExecStrip({ tg, giv, target, be, showBe }: { tg: TimeGone; giv: number; target: number; be: number; showBe: boolean }) {
+  const gap = target - giv;
+  const daysLeft = Math.max(tg.total - tg.elapsed, 0);
+  const forecast = tg.elapsed > 0 && tg.pct < 100 ? giv / (tg.pct / 100) : null;
+  return (
+    <section className="card ov-exec" aria-label="ตัวเลขสำคัญของเดือนนี้">
+      <div className="ov-exec-item">
+        <span className="eyebrow">{gap > 0 ? 'ยังขาดเป้า' : 'ถึงเป้าแล้ว'}<InfoTip title="ยังขาดเป้า">{TIP.gap}</InfoTip></span>
+        <b>{fmtInt(Math.abs(gap))} <small>บาท</small></b>
+        <span className="muted">{gap > 0 ? `Target ${fmtInt(target)} − GIV ${fmtInt(giv)}` : `เกินเป้ามาแล้ว ${fmtInt(-gap)} บาท`}</span>
+      </div>
+      <div className="ov-exec-item">
+        <span className="eyebrow">ต้องขายเฉลี่ยวันละ<InfoTip title="ต้องขายเฉลี่ยวันละ">{TIP.perDay}</InfoTip></span>
+        <b>{gap > 0 && daysLeft > 0 ? <>{fmtInt(gap / daysLeft)} <small>บาท</small></> : '–'}</b>
+        <span className="muted">{daysLeft > 0 ? `ในวันทำงานที่เหลือ ${daysLeft} วัน (จันทร์–เสาร์ ถึงสิ้นเดือน)` : 'ไม่มีวันทำงานเหลือในเดือนนี้'}</span>
+      </div>
+      <div className="ov-exec-item">
+        <span className="eyebrow">คาดการณ์ปิดเดือน<InfoTip title="คาดการณ์ปิดเดือน" align="end">{TIP.forecast}</InfoTip></span>
+        <b>{forecast != null ? <>{fmtInt(forecast)} <small>บาท</small></> : '–'}</b>
+        <span className="muted">
+          {forecast != null ? `ถ้าขายอัตราเดิม = ${fmtPct(pctOf(forecast, target))} ของเป้า` : 'ยังคาดการณ์ไม่ได้ เพราะ Time gone ยังเป็น 0%'}
+          {showBe && be ? <><br />ทีมขายคาด (BE) {fmtInt(be)} = {fmtPct(pctOf(be, target))} ของเป้า</> : null}
+        </span>
+      </div>
+    </section>
+  );
+}
+
+// แถว "เทียบ": ตัวเทียบ | ยอดของตัวเทียบ | ยอดช่วงนี้ | % (ยอดช่วงนี้ ÷ ตัวเทียบ) — ตัวเทียบทุกตัวเป็นยอด "ทั้งเดือน" → สีเทียบ Time gone
+function VsRow({ label, sub, cur, base, tgPct, missing, noPct }: {
+  label: string; sub?: string; cur: number; base: number; tgPct: number; missing?: string; noPct?: boolean;
 }) {
-  const pct = pctOf(cur, base);
+  const pct = noPct ? null : pctOf(cur, base);
   return (
     <div className="vs-row">
       <div className="vs-name"><b>{label}</b>{sub && <span className="muted">{sub}</span>}</div>
-      <div className="vs-base" data-label="Target / Base">{base ? fmtInt(base) : <span className="muted">{missing ?? '–'}</span>}</div>
-      <div className="vs-diff" data-label="MTD">{fmtInt(cur)}</div>
-      <div className="vs-pct" data-label="% ของฐาน">
-        {pct == null ? '–' : tgPct != null
-          ? <b style={{ color: paceColor(pct, tgPct) }}>{fmtPct(pct)}</b>
-          : <b className={`sc-chip ${pct >= 100 ? 'up' : 'down'}`}>{fmtPct(pct)}</b>}
+      <div className="vs-base" data-label="ตัวเทียบ">{base ? fmtInt(base) : <span className="muted">{missing ?? '–'}</span>}</div>
+      <div className="vs-diff" data-label="ยอดช่วงนี้">{fmtInt(cur)}</div>
+      <div className="vs-pct" data-label="% ของตัวเทียบ">
+        {pct == null ? <span className="muted">–</span> : <b style={{ color: paceColor(pct, tgPct) }}>{fmtPct(pct)}</b>}
       </div>
-      {tgPct != null && <div className="vs-bar"><PaceBar pct={pct} timeGonePct={tgPct} size="sm" /></div>}
+      <div className="vs-bar"><PaceBar pct={pct} timeGonePct={tgPct} size="sm" /></div>
     </div>
   );
 }
 
-// การ์ด GIV / NIV: ยอดตอนนี้ตัวใหญ่ แล้ว "เทียบ" กับฐานทีละตัว เห็นตัวเลขสองฝั่งชัด ๆ
+// การ์ด GIV / NIV: ยอดตอนนี้ตัวใหญ่ แล้ว "เทียบ" กับตัวเทียบทีละตัว
 // Target / BE ในชีตตั้งเป็นยอด GIV จึงมีเฉพาะการ์ด GIV
-function MetricCard({ label, sub, cur, base, goal, tg, note, showBe = true }: {
+function MetricCard({ label, sub, cur, base, goal, tg, notes = [], showBe = true, perLabel, nMonths }: {
   label: 'GIV' | 'NIV'; sub: string; cur: number; base: BaseStat;
-  goal?: { target: number; be: number }; tg: TimeGone; note?: string | null; showBe?: boolean;
+  goal?: { target: number; be: number; ok: boolean }; tg: TimeGone; notes?: (string | null)[]; showBe?: boolean;
+  perLabel: string; nMonths: number;
 }) {
   return (
     <section className="card metric">
       <header className="metric-head">
         <h3 className={`metric-name metric-${label.toLowerCase()}`}>{label}</h3>
-        <span className="card-sub">{sub}</span>
+        <span className="card-sub">{sub}<InfoTip title={label} align="end">{label === 'GIV' ? TIP.giv : TIP.niv} · {TIP.sellers}</InfoTip></span>
       </header>
       <div className="metric-val">{fmtNum(cur)}</div>
-      <div className="card-sub">บาท · ยอดสะสมถึงวันล่าสุด (MTD)</div>
+      <div className="card-sub">บาท · {perLabel}</div>
 
       <div className="vs">
         <div className="vs-row vs-head">
-          <div>เทียบกับ</div><div>Target / Base</div><div>MTD</div><div>%</div>
+          <div>เทียบกับ</div><div>ตัวเทียบ</div><div>ยอดช่วงนี้</div>
+          <div><span className="ov-th">%<InfoTip title="%" align="end">% = ยอดช่วงนี้ ÷ ตัวเทียบ × 100 · ตัวเทียบทุกตัวเป็นยอดทั้งเดือน จึงดูสีเทียบกับ Time gone</InfoTip></span></div>
         </div>
         {goal && (
           <>
-            <VsRow label="Target" sub="ทั้งเดือน" cur={cur} base={goal.target} tgPct={tg.pct} />
-            {showBe && <VsRow label="BE" sub="คาดการณ์ทั้งเดือน" cur={cur} base={goal.be} tgPct={tg.pct} />}
+            <VsRow label="Target" sub={nMonths > 1 ? `รวม ${nMonths} เดือน` : 'ทั้งเดือน'} cur={cur} base={goal.target} tgPct={tg.pct} noPct={!goal.ok} />
+            {showBe && <VsRow label="BE" sub="ทีมขายคาดว่าจะปิดเดือนได้" cur={cur} base={goal.be} tgPct={tg.pct} noPct={!goal.ok} />}
           </>
         )}
-        <VsRow label="Base" sub={base.fullLabel}
-          cur={cur} base={base.hasPrev ? base.full[label] : 0} tgPct={tg.pct} missing="ยังไม่มีข้อมูล" />
+        <VsRow label="ปีก่อน (ทั้งเดือน)" sub={base.fullLabel}
+          cur={cur} base={base.hasPrev ? base.full[label] : 0} tgPct={tg.pct} missing="ยังไม่มีข้อมูล" noPct={!base.ok} />
       </div>
       <p className="vs-foot">
-        <b>Time gone {tg.pct.toFixed(1)}%</b> · % = MTD ÷ ยอดฐาน · Base = ยอดเดือนเดียวกันของปีก่อนเต็มเดือน · เขียวเมื่อ % ถึง Time gone
-        {showBe && goal && goal.target && goal.be ? ` · BE เทียบ Target ${fmtPct(pctOf(goal.be, goal.target))}` : ''}
+        <b>Time gone {tg.pct.toFixed(1)}%</b>
+        {showBe && goal && goal.target && goal.be ? ` · ทีมขายคาดว่าจะปิดเดือนได้ ${fmtPct(pctOf(goal.be, goal.target))} ของเป้า` : ''}
       </p>
-      {note && <div className="note">{note}</div>}
+      {notes.filter(Boolean).map((n) => <div key={n} className="note ov-note">{n}</div>)}
     </section>
   );
 }
 
-// ── ตารางยอดสะสม / ค่าเฉลี่ย (ช่วงที่เลือก · 3 เดือน · 6 เดือน) แยก GIV / NIV ──
+// ── ตารางยอดสะสม / ค่าเฉลี่ย (ช่วงที่เลือก · 3 เดือน · 6 เดือน) แยก GIV / NIV — ซ่อนอยู่ (SHOW_PERIODS) ──
 // จอเล็กแสดงเป็นการ์ดรายช่วง (ไม่มี scroll ด้านข้าง)
 function PeriodTable({ metric, periods }: { metric: 'GIV' | 'NIV'; periods: PeriodStat[] }) {
   const isGiv = metric === 'GIV';
@@ -258,7 +250,7 @@ function PeriodTable({ metric, periods }: { metric: 'GIV' | 'NIV'; periods: Peri
       <header className="card-head">
         <div>
           <h3 className="card-title">{metric} · ยอดสะสมและค่าเฉลี่ย</h3>
-          <p className="card-sub">{isGiv ? 'ยอดก่อนหักส่วนลด · เทียบ Base ปีก่อน / Target' : 'ยอดสุทธิ · เทียบ Base ปีก่อน'} · เฉลี่ย / เดือน = ยอดรวม ÷ จำนวนเดือน</p>
+          <p className="card-sub">{isGiv ? 'ยอดก่อนหักส่วนลด · เทียบปีก่อน / Target' : 'ยอดสุทธิ · เทียบปีก่อน'} · เฉลี่ยต่อเดือน = ยอดรวม ÷ จำนวนเดือน</p>
         </div>
       </header>
       <table className="rtable periods">
@@ -266,8 +258,8 @@ function PeriodTable({ metric, periods }: { metric: 'GIV' | 'NIV'; periods: Peri
           <tr>
             <th>ช่วงเวลา</th>
             <th className="r">ยอดรวม</th>
-            <th className="r">เฉลี่ย / เดือน</th>
-            <th className="r">Base ปีก่อน · % เทียบ</th>
+            <th className="r">เฉลี่ยต่อเดือน</th>
+            <th className="r">ปีก่อน (ช่วงเดียวกัน) · % เทียบ</th>
             {isGiv && <th className="r">Target · % เทียบ</th>}
           </tr>
         </thead>
@@ -283,8 +275,8 @@ function PeriodTable({ metric, periods }: { metric: 'GIV' | 'NIV'; periods: Peri
                   <span className="stack left"><b>{p.label}</b><span className="muted">{p.range}{p.n > 1 ? ` · ${p.n} เดือน` : ''}</span></span>
                 </td>
                 <td data-label="ยอดรวม" className="r"><b className="num-lg">{fmtInt(cur)}</b></td>
-                <td data-label="เฉลี่ย / เดือน" className="r">{p.n ? fmtInt(cur / p.n) : '–'}</td>
-                <td data-label="Base ปีก่อน · % เทียบ" className="r" title={p.prevRange}>
+                <td data-label="เฉลี่ยต่อเดือน" className="r">{p.n ? fmtInt(cur / p.n) : '–'}</td>
+                <td data-label="ปีก่อน (ช่วงเดียวกัน) · % เทียบ" className="r" title={p.prevRange}>
                   <span className="stack">
                     <span>{p.hasPrev ? fmtInt(prev) : <span className="muted">ยังไม่มีข้อมูล</span>}</span>
                     {yPct == null ? <span className="muted">–</span> : <b className={`sc-chip ${yPct >= 100 ? 'up' : 'down'}`}>{fmtPct(yPct)}</b>}
@@ -307,20 +299,24 @@ function PeriodTable({ metric, periods }: { metric: 'GIV' | 'NIV'; periods: Peri
   );
 }
 
-// ── การ์ดรายบริษัท: ยอด → เทียบ Target → เทียบ Base (ปีก่อนเต็มเดือน) ──
-function CompanyCards({ stats, tg, hasPrev, baseLabel, baseOf }: { stats: CompanyStat[]; tg: TimeGone; hasPrev: boolean; baseLabel: string; baseOf: (co: string) => number }) {
+// ── การ์ดรายบริษัท: ยอด → เทียบ Target → เทียบปีก่อน (ทั้งเดือน) ──
+function CompanyCards({ stats, tg, targetOk, baseLabel, baseOf }: {
+  stats: CompanyStat[]; tg: TimeGone; targetOk: boolean; baseLabel: string;
+  baseOf: (co: string) => { value: number; any: boolean; ok: boolean; note: string | null };
+}) {
   const totalGiv = stats.reduce((s, c) => s + c.cur.GIV, 0);
   return (
     <div className="grid-3">
       {stats.map((c) => {
-        const tPct = pctOf(c.cur.GIV, c.target);
-        const b = hasPrev ? baseOf(c.company) : 0;
-        const bPct = b ? pctOf(c.cur.GIV, b) : null;
+        const tPct = targetOk ? pctOf(c.cur.GIV, c.target) : null;
+        const b = baseOf(c.company);
+        const bv = b.any ? b.value : 0;
+        const bPct = b.ok && bv ? pctOf(c.cur.GIV, bv) : null;
         return (
           <section className="card co" key={c.company} style={{ '--co-color': COMPANY_COLORS[c.company] } as React.CSSProperties}>
             <header className="co-head">
               <h3 className="co-name"><span className="dot" style={{ background: COMPANY_COLORS[c.company] }} />{c.company}</h3>
-              <span className="pill" title="สัดส่วนยอดขาย = GIV ของบริษัท ÷ GIV รวมทุกบริษัท">สัดส่วน {totalGiv ? ((c.cur.GIV / totalGiv) * 100).toFixed(1) : '0.0'}%</span>
+              <span className="pill">สัดส่วน {totalGiv ? ((c.cur.GIV / totalGiv) * 100).toFixed(1) : '0.0'}%<InfoTip title="สัดส่วน" align="end">{TIP.share}</InfoTip></span>
             </header>
             <div className="co-cols">
               <div className="co-col"><span className="eyebrow">GIV</span><span className="co-val">{fmtInt(c.cur.GIV)}</span></div>
@@ -328,16 +324,17 @@ function CompanyCards({ stats, tg, hasPrev, baseLabel, baseOf }: { stats: Compan
             </div>
             <div className="co-vs">
               <div className="co-vs-row">
-                <span className="co-vs-name">vs Target</span>
+                <span className="co-vs-name"><span className="ov-th">เทียบ Target<InfoTip title="เทียบ Target">{TIP.vsTarget}</InfoTip></span></span>
                 <span className="co-vs-num">{c.target ? fmtInt(c.target) : '–'}</span>
                 <b className="co-vs-pct" style={{ color: paceColor(tPct, tg.pct) }}>{fmtPct(tPct)}</b>
                 <span className="co-vs-bar"><PaceBar pct={tPct} timeGonePct={tg.pct} size="sm" /></span>
               </div>
               <div className="co-vs-row">
-                <span className="co-vs-name" title={baseLabel}>vs Base</span>
-                <span className="co-vs-num">{b ? fmtInt(b) : '–'}</span>
+                <span className="co-vs-name"><span className="ov-th">เทียบปีก่อน<InfoTip title="เทียบปีก่อน (ทั้งเดือน)">{TIP.base}</InfoTip></span><span className="muted"> ทั้งเดือน · {baseLabel}</span></span>
+                <span className="co-vs-num">{bv ? fmtInt(bv) : '–'}</span>
                 <b className="co-vs-pct" style={{ color: paceColor(bPct, tg.pct) }}>{fmtPct(bPct)}</b>
                 <span className="co-vs-bar"><PaceBar pct={bPct} timeGonePct={tg.pct} size="sm" /></span>
+                {b.note && <span className="co-vs-note ov-warn">{b.note}</span>}
               </div>
             </div>
           </section>
@@ -347,7 +344,7 @@ function CompanyCards({ stats, tg, hasPrev, baseLabel, baseOf }: { stats: Compan
   );
 }
 
-// ส่วน "ยอดสะสมและค่าเฉลี่ยย้อนหลัง" ซ่อนไว้ก่อนตามที่ขอ — เปลี่ยนเป็น true เพื่อแสดงอีกครั้ง
+// ส่วน "ยอดสะสมและค่าเฉลี่ยย้อนหลัง" ซ่อนไว้ก่อนตามที่ขอ — เปลี่ยนเป็น true เพื่อแสดงอีกครั้ง (ซ่อนอยู่ = ไม่ดึงข้อมูลของส่วนนี้)
 const SHOW_PERIODS = false;
 
 // ── Page ──────────────────────────────────────────────────────────
@@ -358,6 +355,7 @@ export default async function SalesOverviewPage({
 }) {
   // ต้องเข้าสู่ระบบก่อน (ตรวจ cookie + พนักงานยังอยู่ในตาราง employees และ is_active)
   const me = await requireEmployee();
+  const isAdmin = me.role === 'admin';
   const params = await searchParams;
   const companyFilter = companyFromParams(params);
   const byCompany = <T,>(rows: T[], co: (r: T) => string) =>
@@ -365,10 +363,12 @@ export default async function SalesOverviewPage({
 
   let errorMessage: string | null = null;
   let targetError = null as string | null;
+  let scorecardError = null as string | null;
   // แถบเตือนข้อมูลไม่อัปเดต / เข้าไม่ครบ (ตรวจไม่สำเร็จก็ไม่ขวางหน้า)
   let healthIssues: HealthIssue[] = [];
   let months: string[] = [];
   let latestDate = '';
+  let lastRefresh: string | null = null;
   let fromYM = '';
   let toYM = '';
   let rangeMonths: string[] = [];
@@ -381,7 +381,7 @@ export default async function SalesOverviewPage({
   let targetMonths: string[] = [];
   let scorecard: Scorecard | null = null;
   let princDetailPrev: BranchPrincRow[] | null = null;
-  let princDetailPrevFull: BranchPrincRow[] | null = null; // ปีก่อนทั้งเดือน (Base)
+  let princDetailPrevFull: BranchPrincRow[] | null = null; // ปีก่อนทั้งเดือน
   let sellerKpi: SellerKpi[] | null = null;
   let baseSplit = false;
   const prevFullByYM = new Map<string, LG014SellerRow[]>();
@@ -398,12 +398,15 @@ export default async function SalesOverviewPage({
     rangeMonths = months.filter((m) => m >= fromYM && m <= toYM);
     // กราฟแนวโน้ม = เดือนในช่วงที่เลือก ถ้าเลือกน้อยกว่า 3 เดือนให้แสดง 6 เดือนล่าสุดถึงเดือนปลายทาง
     trendMonths = rangeMonths.length >= 3 ? rangeMonths : months.filter((m) => m <= toYM).slice(-6);
-    // ย้อนหลัง 3 / 6 เดือน นับถึงเดือนปลายทางของ filter (รวมเดือนปัจจุบันแบบ MTD) เช่น ต.ค. → ส.ค.–ต.ค. / พ.ค.–ต.ค.
+    // ย้อนหลัง 3 / 6 เดือน (ตารางที่ซ่อนอยู่) นับถึงเดือนปลายทางของ filter
     last6 = months.filter((m) => m <= toYM).slice(-6);
     last3 = last6.slice(-3);
-    const fetchMonths = Array.from(new Set([...rangeMonths, ...trendMonths, ...last6])).sort();
+    // ดึงยอดเฉพาะเดือนที่ใช้จริง — ตาราง 3 / 6 เดือนซ่อนอยู่ จึงไม่ดึงเดือนของตารางนั้น
+    const fetchMonths = Array.from(new Set([...rangeMonths, ...trendMonths, ...(SHOW_PERIODS ? last6 : [])])).sort();
+    // Target อ่านจาก cache ของชีต (ไม่ยิงเพิ่ม) — คงช่วงเดิมไว้ เพราะชื่อ / ประเภท / สาขาของเซลล์จับจากแถวในช่วงนี้
+    const targetsFrom = [...rangeMonths, ...trendMonths, ...last6].sort()[0] ?? fromYM;
 
-    // เดือนปัจจุบันยังไม่จบ → เทียบปีก่อนแค่วันที่เท่ากัน (เช่น 1–30 ต.ค. เทียบ 1–30 ต.ค.) ไม่งั้นเทียบกับทั้งเดือนแล้วติดลบเกินจริง
+    // เดือนปัจจุบันยังไม่จบ → เทียบปีก่อนแค่วันที่เท่ากัน (เช่น 1–30 ต.ค. เทียบ 1–30 ต.ค.)
     const prevRange = (m: string) => {
       const r = monthToRange(shiftYM(m, 1));
       if (m === latestDate.slice(0, 7)) r.endDate = shiftYears(latestDate, 1);
@@ -417,21 +420,24 @@ export default async function SalesOverviewPage({
     const branchRange = { from: `${fromYM}-01`, to: rangeEnd };
     const branchPrev = lastYear(branchRange);
     const baseFullRange = lastYear({ from: branchRange.from, to: monthEnd }); // ปีก่อนทั้งเดือน
-    // ช่วงที่เลือกมีเดือนปัจจุบัน → ดึงเดือนเดียวกันของปีก่อน "ทั้งเดือน" เพิ่ม (Base ทั้งเดือน)
+    // ช่วงที่เลือกมีเดือนปัจจุบัน → ดึงเดือนเดียวกันของปีก่อน "ทั้งเดือน" เพิ่ม
     const latestYM = latestDate.slice(0, 7);
     baseSplit = rangeMonths.includes(latestYM);
 
-    const [cur, prev, targets, sc, bp, bpPrev, health, fullPrev, skpi, bpPrevFull] = await Promise.all([
+    const [cur, prev, targets, sc, bp, bpPrev, health, fullPrev, skpi, bpPrevFull, refreshAt] = await Promise.all([
       Promise.all(fetchMonths.map((m) => getLG014Summary(monthToRange(m)))),
       Promise.all(fetchMonths.map((m) => getLG014Summary(prevRange(m)))),
-      getTargets(fetchMonths[0] ?? fromYM, toYM).catch((err: unknown) => {
+      getTargets(targetsFrom, toYM).catch((err: unknown) => {
         targetError = err instanceof Error ? err.message : 'อ่าน Target ไม่สำเร็จ';
         return { rows: [] as TargetRow[], months: [] as string[], updatedAt: '' };
       }),
-      // Scorecard รายบริษัท (ยอดรวมหลายช่วง + ตัวชี้วัดระดับร้านค้า)
+      // Scorecard รายบริษัท — โหลดไม่สำเร็จ = เสียเฉพาะส่วน Scorecard ไม่ใช่ทั้งหน้า
       loadScorecard({
         toYM, fromYM, latestDate, months,
         companies: companyFilter === 'all' ? COMPANY_ORDER : [companyFilter],
+      }).catch((err: unknown) => {
+        scorecardError = err instanceof Error ? err.message : String(err);
+        return null;
       }),
       getBranchPrinc(branchRange.from, branchRange.to).catch(() => null),
       getBranchPrinc(branchPrev.from, branchPrev.to).catch(() => null),
@@ -439,8 +445,10 @@ export default async function SalesOverviewPage({
       baseSplit ? getLG014Summary(monthToRange(shiftYM(latestYM, 1))) : Promise.resolve(null),
       // ตัวชี้วัดรายเซลล์ของเดือนปลายทาง (Scorecard แยก Credit / Van)
       getSellerKpi(`${toYM}-01`, rangeEnd).catch(() => null),
-      // Base ทั้งเดือนของปีก่อน ราย สาขา × เซลล์ × Princ (หน้าต่างเจาะดู Principal) — ช่วงที่จบเดือนแล้วใช้ชุดเดียวกับ bpPrev
+      // ปีก่อนทั้งเดือน ราย สาขา × เซลล์ × Princ — ช่วงที่จบเดือนแล้วใช้ชุดเดียวกับ bpPrev
       baseSplit ? getBranchPrinc(baseFullRange.from, baseFullRange.to).catch(() => null) : Promise.resolve(undefined),
+      // เวลารอบอัปเดตยอดขายล่าสุด (ชิปบนหัวเพจ)
+      getLastRefresh(),
     ]);
     princDetail = bp;
     princDetailPrev = bpPrev;
@@ -448,6 +456,7 @@ export default async function SalesOverviewPage({
     sellerKpi = skpi;
     healthIssues = health?.issues ?? [];
     scorecard = sc;
+    lastRefresh = refreshAt;
     fetchMonths.forEach((m, i) => {
       curByYM.set(m, cur[i].bySeller);
       prevByYM.set(m, prev[i].bySeller);
@@ -467,44 +476,60 @@ export default async function SalesOverviewPage({
   const curRows  = pick(curByYM, rangeMonths);
   const prevRows = pick(prevByYM, rangeMonths);
   const targets  = targetsIn(rangeMonths);
-
-  const trendPoints: TrendPoint[] = trendMonths.map((m) => ({
-    month: m,
-    ...sumGIVNIV(byCompany(curByYM.get(m) ?? [], (r) => r.Company)),
-  }));
+  const latestYM = latestDate.slice(0, 7);
 
   const grandCurrent  = sumGIVNIV(curRows);
-  const grandPrevious = sumGIVNIV(prevRows);
   const grandTarget   = sumTargets(targets);
   // เดือนที่ปีก่อนไม่มีข้อมูลให้บอกว่า "ยังไม่มีข้อมูล" แทนการโชว์ 0
   const hasPrev = prevRows.length > 0;
   // Time gone นับถึงเมื่อวาน (ยอดขายเข้าช้า 1 วัน) เริ่มนับวันที่ 3 — ดู lib/workdays
   const tg = timeGone(rangeMonths);
 
-  const rangeLabel     = fromYM ? formatRange(fromYM, toYM) : '';
+  const rangeLabel = fromYM ? formatRange(fromYM, toYM) : '';
+  // ป้ายช่วงของยอด แทนคำว่า MTD: "1–2 ธ.ค. 2026" / "ทั้งเดือน พ.ย. 2026" / "ก.ย. – พ.ย. 2026"
+  const perLabel = fromYM && latestDate ? periodLabel(fromYM, toYM, latestDate) : rangeLabel;
   // BE แสดงเฉพาะตอนเลือกเดือนปัจจุบันเดือนเดียว (เดือนย้อนหลัง / หลายเดือน ซ่อนทุกจุด)
   const showBe = showBeFor(fromYM, toYM, latestDate);
+  // ต้นเดือน (Time gone 0%) และช่วงที่เลือกเป็นเดือนปัจจุบัน → แถบ "เดือนนี้เพิ่งเริ่ม" (% ทุกตัวเป็นสีเทา)
+  const earlyMonth = !errorMessage && rangeMonths.includes(currentYMBangkok()) && tg.elapsed === 0;
   // ช่วงที่รวมเดือนปัจจุบัน (ยังไม่จบเดือน) ให้บอกวันที่ตัดด้วย เช่น "ต.ค. 2025 (ถึง 30/10/2025)"
   const prevLabelOf = (ms: string[]) => !ms.length ? '' :
     formatRange(shiftYM(ms[0], 1), shiftYM(ms[ms.length - 1], 1)) +
-    (ms[ms.length - 1] === latestDate.slice(0, 7) ? ` (ถึง ${formatDate(shiftYears(latestDate, 1))})` : '');
+    (ms[ms.length - 1] === latestYM ? ` (ถึง ${formatDate(shiftYears(latestDate, 1))})` : '');
   const prevRangeLabel = prevLabelOf(rangeMonths);
-  const baseStat: BaseStat = {
-    mtd: grandPrevious,
-    full: sumGIVNIV(pick(prevFullByYM, rangeMonths)),
-    mtdLabel: prevRangeLabel,
-    fullLabel: rangeMonths.length ? `${formatRange(shiftYM(rangeMonths[0], 1), shiftYM(rangeMonths[rangeMonths.length - 1], 1))} เต็มเดือน` : '',
-    hasPrev,
-    split: baseSplit,
-  };
-  const missingTargetMonths = rangeMonths.filter((m) => !targetMonths.includes(m));
-  const targetNote = targetError
-    ? `อ่าน Target ไม่สำเร็จ: ${targetError}`
-    : missingTargetMonths.length > 0
-      ? `ไม่มี Target ในชีตของเดือน ${missingTargetMonths.map(formatThaiMonth).join(', ')}`
-      : null;
 
-  // ── ยอดสะสม / ค่าเฉลี่ย: ช่วงที่เลือก, 3 เดือน, 6 เดือน ──
+  // ── ปีก่อนครบทุกเดือนไหม (B6): ไม่ครบ = ไม่คิด % เทียบปีก่อน (กันยอด 23 เดือนเทียบฐาน 11 เดือน) ──
+  const hasBaseRows = (ym: string, co?: string) => (prevFullByYM.get(ym) ?? []).some((r) => {
+    const c = normalizeCompany(r.Company);
+    return co ? c === co : companyFilter === 'all' || c === companyFilter;
+  });
+  const baseMissingOf = (co?: string) => rangeMonths.filter((m) => !hasBaseRows(m, co));
+  const baseNoteOf = (missing: string[]) => {
+    if (!missing.length || !rangeMonths.length) return null;
+    if (missing.length === rangeMonths.length) return `ยังไม่มียอดปีก่อนของช่วงนี้ (ระบบมียอดขายตั้งแต่ ${months[0] ? formatThaiMonth(months[0]) : '–'})`;
+    return `ปีก่อนไม่มียอดของ ${monthsText(missing.map((m) => shiftYM(m, 1)), rangeMonths.map((m) => shiftYM(m, 1)))} จึงไม่คิด % เทียบปีก่อนของช่วงนี้`;
+  };
+  const baseMissing = baseMissingOf();
+  const baseOk = rangeMonths.length > 0 && baseMissing.length === 0;
+  const baseNote = baseNoteOf(baseMissing);
+  const baseStat: BaseStat = {
+    full: sumGIVNIV(pick(prevFullByYM, rangeMonths)),
+    fullLabel: rangeMonths.length ? `${formatRange(shiftYM(rangeMonths[0], 1), shiftYM(rangeMonths[rangeMonths.length - 1], 1))} ทั้งเดือน` : '',
+    hasPrev: baseMissing.length < rangeMonths.length,
+    ok: baseOk,
+  };
+
+  // ── Target ครบทุกเดือนไหม: ไม่ครบ = ไม่คิด % เทียบ Target และเตือนทุกที่ที่มี % เทียบ Target ──
+  const missingTargetMonths = rangeMonths.filter((m) => !targetMonths.includes(m));
+  const targetOk = !targetError && missingTargetMonths.length === 0;
+  const targetNote = targetError
+    ? `อ่าน Target จากชีต BEST ไม่สำเร็จ จึงยังไม่มี % เทียบ Target ลองรีเฟรช หรือแจ้งผู้ดูแลระบบ${isAdmin ? ` (${targetError})` : ''}`
+    : missingTargetMonths.length > 0
+      ? `ชีต BEST ยังไม่มี Target ของ ${monthsText(missingTargetMonths, rangeMonths)}${missingTargetMonths.length < rangeMonths.length ? ' จึงไม่คิด % เทียบ Target ของช่วงนี้' : ''}`
+      : null;
+  const shareNotes = [targetNote, baseNote].filter((n): n is string => !!n);
+
+  // ── ยอดสะสม / ค่าเฉลี่ย: ช่วงที่เลือก, 3 เดือน, 6 เดือน (ซ่อนอยู่ → ไม่คิด) ──
   const periodStats = (label: string, ms: string[]): PeriodStat => {
     const prevList = pick(prevByYM, ms);
     const t = sumTargets(targetsIn(ms));
@@ -522,11 +547,11 @@ export default async function SalesOverviewPage({
       targetComplete: ms.every((m) => targetMonths.includes(m)),
     };
   };
-  const periods = [
+  const periods = SHOW_PERIODS ? [
     periodStats(`ช่วงที่เลือก`, rangeMonths),
     periodStats('3 เดือนล่าสุด', last3),
     periodStats('6 เดือนล่าสุด', last6),
-  ];
+  ] : [];
 
   // ── รายบริษัท ──
   const companies = companyFilter === 'all' ? COMPANY_ORDER : [companyFilter];
@@ -568,9 +593,19 @@ export default async function SalesOverviewPage({
   // ปีก่อนจัดสาขาด้วยโครงสร้างปัจจุบันเหมือนกัน → เทียบสาขาเดียวกันได้ตรง
   const princDetailPrevRows = toSheetBranch(princDetailPrev) ?? [];
   const princDetailBaseRows = toSheetBranch(princDetailPrevFull) ?? [];
-  // Base ทั้งเดือนของปีก่อน รายบริษัท (การ์ดในสัดส่วนยอดขาย)
+  // ปีก่อนทั้งเดือน รายบริษัท (การ์ดรายบริษัท / สัดส่วนยอดขาย)
   const baseFullRows = pick(prevFullByYM, rangeMonths);
   const baseFullOf = (co: string) => sumGIVNIV(baseFullRows.filter((r) => normalizeCompany(r.Company) === co));
+  const baseOfCo = (co: string) => {
+    const missing = baseMissingOf(co);
+    return {
+      value: baseFullOf(co).GIV,
+      any: missing.length < rangeMonths.length,
+      ok: rangeMonths.length > 0 && missing.length === 0,
+      // คำเตือนรายบริษัทแสดงเมื่อต่างจากคำเตือนรวม (ที่แสดงอยู่แล้วด้านบน)
+      note: missing.length && missing.length !== baseMissing.length ? baseNoteOf(missing) : null,
+    };
+  };
   const branchTargets: BranchTarget[] = targets.map((t) => ({
     company: normalizeCompany(t.company), branch: t.branch, principal: t.principal, target: t.target, be: t.be,
   }));
@@ -579,7 +614,17 @@ export default async function SalesOverviewPage({
     company: normalizeCompany(t.company), seller: t.seller, principal: t.principal, target: t.target,
   }));
 
-  // ── Scorecard: การเข้าพบ แยกประเภทเซลล์ (Credit / Van / Presale) ──
+  // ── Scorecard: คิดเฉพาะเดือนปลายทาง ──
+  const scTg = timeGone([toYM]);
+  const scTargets = Object.fromEntries(companies.map((co) => [co, sumTargets(targetRows.filter((t) => t.ym === toYM && normalizeCompany(t.company) === co))]));
+  const scBase = Object.fromEntries(companies.map((co) => {
+    const b = sumGIVNIV((prevFullByYM.get(toYM) ?? []).filter((r) => normalizeCompany(r.Company) === co));
+    return [co, { giv: b.GIV, niv: b.NIV }];
+  }));
+  const scNotes = targetError && targetNote ? [targetNote]
+    : toYM && !targetMonths.includes(toYM) ? [`ชีต BEST ยังไม่มี Target ของ ${formatThaiMonth(toYM)}`] : [];
+  const scMonthLabel = toYM ? formatThaiMonth(toYM) + (toYM === latestYM ? ` (ถึง ${formatDate(latestDate)})` : '') : '';
+  // การเข้าพบ แยกประเภทเซลล์ (Credit / Van / Presale)
   const typeStats: Record<string, TypeStat[]> | null = sellerKpi && Object.fromEntries(companies.map((co) => {
     const by = new Map<SellerType, TypeStat>();
     for (const r of sellerKpi!.filter((x) => x.company === co)) {
@@ -596,24 +641,208 @@ export default async function SalesOverviewPage({
     return [co, SELLER_TYPES.map((t) => by.get(t)).filter((x): x is TypeStat => !!x)];
   }));
   const ymRange = (r: { from: string; to: string }) => formatRange(r.from.slice(0, 7), addDays(r.to, -1).slice(0, 7));
+  const scLabels = scorecard ? {
+    cy: ymRange(scorecard.ranges.cy), fy: ymRange(scorecard.ranges.fy),
+    p3: ymRange(scorecard.ranges.p3), p6: ymRange(scorecard.ranges.p6), storesP3: ymRange(scorecard.ranges.storesP3),
+  } : null;
+
+  // ── กราฟแนวโน้ม: GIV / NIV + GIV ปีก่อนทั้งเดือน · เดือนที่ยังไม่จบ = จุดกลวง ──
+  const trendPoints: TrendPoint[] = trendMonths.map((m) => {
+    const ly = byCompany(prevFullByYM.get(m) ?? [], (r) => r.Company);
+    return {
+      month: m,
+      ...sumGIVNIV(byCompany(curByYM.get(m) ?? [], (r) => r.Company)),
+      lyGIV: ly.length ? sumGIVNIV(ly).GIV : null,
+    };
+  });
+  const partialYM = latestYM && isPartialMonth(latestYM, latestDate) && trendMonths.includes(latestYM) ? latestYM : null;
+  const partialLabel = partialYM ? `ถึง ${Number(latestDate.slice(8, 10))} ${monthAbbr(partialYM)}` : '';
+
+  // ── ตัวเลขผู้บริหาร (F2): เดือนปัจจุบันเดือนเดียว ยังไม่จบ และมี Target ครบ ──
+  const showExec = !errorMessage && fromYM === toYM && tg.pct < 100 && targetOk && grandTarget.target > 0;
+
+  // ── Excel หน้าภาพรวม (ตัวเลขชุดเดียวกับบนจอ) ──
+  const closeNote = monthCloseNote();
+  const xInfo: [string, string][] = [
+    ['ช่วง', perLabel],
+    ['บริษัท', companyFilter === 'all' ? 'SDO / PDC / DC' : companyFilter],
+    ['ยอดขายถึง', latestDate ? `${formatDate(latestDate)}${lastRefresh ? ` · อัปเดต ${lastRefresh}` : ''}` : '–'],
+    ['หมายเหตุ', closeNote ? `${closeNote} ตัวเลขของเดือนนั้นอาจยังเปลี่ยน` : 'ยอดของเดือนก่อนอาจยังเปลี่ยนได้จนปิดยอดราววันที่ 4–5 ของเดือนถัดไป'],
+  ];
+  const pctX = (a: number, b: number, ok = true) => (ok && b ? (a / b) * 100 : null);
+  const xNotes = [`สี % : ${PACE_LEGEND}`, ...shareNotes];
+  const exportSheets: ExportSheet[] = [];
+  if (!errorMessage) {
+    // 1. สรุปรายบริษัท
+    exportSheets.push({
+      name: 'สรุปรายบริษัท',
+      title: `สรุปยอดขายรายบริษัท · ${perLabel}`,
+      info: [...xInfo, ['Time gone', `${tg.pct.toFixed(1)}% (${tg.elapsed} จาก ${tg.total} วันทำงาน)`]],
+      cols: [
+        { header: 'บริษัท', width: 12 },
+        { header: 'GIV', fmt: 'int', width: 16, bar: true },
+        { header: 'NIV', fmt: 'int', width: 16 },
+        { header: 'สัดส่วน GIV', fmt: 'pct', width: 12 },
+        { header: 'Target (GIV)', fmt: 'int', width: 16 },
+        { header: '% ทำได้ (GIV ÷ Target)', fmt: 'pct', width: 14 },
+        { header: `ปีก่อน GIV (ทั้งเดือน) ${baseStat.fullLabel}`, fmt: 'int', width: 18 },
+        { header: '% เทียบปีก่อน (ทั้งเดือน)', fmt: 'pct', width: 14 },
+        ...(showBe ? [{ header: 'BE', fmt: 'int' as const, width: 16 }, { header: 'BE ÷ Target', fmt: 'pct' as const, width: 12 }] : []),
+      ],
+      rows: companyStats.map((c) => {
+        const b = baseOfCo(c.company);
+        return [
+          c.company, c.cur.GIV, c.cur.NIV, pctX(c.cur.GIV, grandCurrent.GIV),
+          c.target || null, pctX(c.cur.GIV, c.target, targetOk),
+          b.any ? b.value : null, pctX(c.cur.GIV, b.value, b.ok),
+          ...(showBe ? [c.be || null, pctX(c.be, c.target)] : []),
+        ];
+      }),
+      total: [
+        'รวมทั้งหมด', grandCurrent.GIV, grandCurrent.NIV, grandCurrent.GIV ? 100 : null,
+        grandTarget.target || null, pctX(grandCurrent.GIV, grandTarget.target, targetOk),
+        baseStat.hasPrev ? baseStat.full.GIV : null, pctX(grandCurrent.GIV, baseStat.full.GIV, baseOk),
+        ...(showBe ? [grandTarget.be || null, pctX(grandTarget.be, grandTarget.target)] : []),
+      ],
+      coColor: 0,
+      pace: [{ col: 5, rule: 'tg', tg: tg.pct }, { col: 7, rule: 'tg', tg: tg.pct }],
+      notes: [...xNotes, 'GIV / NIV = ยอดจากบิลในระบบ · Target / BE จากชีต BEST - Estimate · % ทำได้ คิดจาก GIV ÷ Target เสมอ'],
+    });
+
+    // 2. รายสาขา (บริษัท × สาขา · สาขา PDC / DC ตามชีต เหมือนบนจอ)
+    if (princDetailRows) {
+      type BR = { co: string; branch: string; cur: number; niv: number; prev: number; base: number; target: number; be: number };
+      const map = new Map<string, BR>();
+      const at = (co: string, branch: string) => {
+        const k = `${co}|${branch}`;
+        let x = map.get(k);
+        if (!x) map.set(k, (x = { co, branch, cur: 0, niv: 0, prev: 0, base: 0, target: 0, be: 0 }));
+        return x;
+      };
+      const inScope = (co: string) => companies.includes(co);
+      for (const r of princDetailRows) if (inScope(r.company)) { const x = at(r.company, r.branch); x.cur += r.giv; x.niv += r.niv; }
+      for (const r of princDetailPrevRows) if (inScope(r.company)) at(r.company, r.branch).prev += r.giv;
+      for (const r of princDetailBaseRows) if (inScope(r.company)) at(r.company, r.branch).base += r.giv;
+      for (const t of branchTargets) if (inScope(t.company)) { const x = at(t.company, t.branch || '-'); x.target += t.target; x.be += t.be; }
+      const list = [...map.values()]
+        .filter((v) => Math.abs(v.cur) >= 1 || Math.abs(v.prev) >= 1 || v.target || v.be)
+        .sort((a, b) => COMPANY_ORDER.indexOf(a.co) - COMPANY_ORDER.indexOf(b.co) || branchRank(a.branch) - branchRank(b.branch) || a.branch.localeCompare(b.branch));
+      const tot = list.reduce((s, v) => ({ cur: s.cur + v.cur, niv: s.niv + v.niv, base: s.base + v.base, target: s.target + v.target, be: s.be + v.be }), { cur: 0, niv: 0, base: 0, target: 0, be: 0 });
+      const line = (v: { cur: number; niv: number; base: number; target: number; be: number }) => [
+        v.target || null, v.base || null, v.cur, pctX(v.cur, v.target, targetOk), pctX(v.cur, v.base, baseOk), v.niv,
+        ...(showBe ? [v.be || null, pctX(v.be, v.target)] : []),
+      ];
+      exportSheets.push({
+        name: 'รายสาขา',
+        title: `ยอดขายรายสาขา · ${perLabel}`,
+        info: [...xInfo, ['Time gone', `${tg.pct.toFixed(1)}%`]],
+        cols: [
+          { header: 'บริษัท', width: 10 },
+          { header: 'สาขา', width: 10 },
+          { header: 'Target (GIV)', fmt: 'int', width: 16 },
+          { header: `ปีก่อน GIV (ทั้งเดือน) ${baseStat.fullLabel}`, fmt: 'int', width: 18 },
+          { header: 'GIV', fmt: 'int', width: 16, bar: true },
+          { header: '% ทำได้ (GIV ÷ Target)', fmt: 'pct', width: 14 },
+          { header: '% เทียบปีก่อน (ทั้งเดือน)', fmt: 'pct', width: 14 },
+          { header: 'NIV', fmt: 'int', width: 16 },
+          ...(showBe ? [{ header: 'BE', fmt: 'int' as const, width: 16 }, { header: 'BE ÷ Target', fmt: 'pct' as const, width: 12 }] : []),
+        ],
+        rows: list.map((v) => [v.co, v.branch, ...line(v)]),
+        total: ['รวมทั้งหมด', '', ...line(tot)],
+        coColor: 0,
+        pace: [{ col: 5, rule: 'tg', tg: tg.pct }, { col: 6, rule: 'tg', tg: tg.pct }],
+        notes: [...xNotes, TIP.branch],
+      });
+    }
+
+    // 3. Scorecard (GIV · เดือนปลายทาง)
+    if (scorecard && scLabels) {
+      const S = scorecard.byCompany;
+      const avg = (co: string, p: 'p3' | 'p6') => {
+        const s = S[co]; const n = p === 'p3' ? s?.p3Months : s?.p6Months;
+        return s?.[p] && n ? s[p]!.giv / n : null;
+      };
+      const growth = (a: number | null | undefined, b: number | null | undefined) => (a != null && b ? (a / b) * 100 - 100 : null);
+      const rowOf = (co: string | null) => {
+        const cos = co ? [co] : companies;
+        const sum = (fn: (c: string) => number | null | undefined) => {
+          const vals = cos.map(fn);
+          return vals.every((v) => v == null) ? null : vals.reduce<number>((t, v) => t + (v ?? 0), 0);
+        };
+        const target = sum((c) => scTargets[c]?.target || null);
+        const giv = sum((c) => S[c]?.month?.giv);
+        const base = sum((c) => scBase[c]?.giv || null);
+        const cyCur = sum((c) => S[c]?.cy.cur?.giv), cyPrev = sum((c) => S[c]?.cy.prev?.giv);
+        const fyCur = co === 'SDO' ? S.SDO?.fy.cur?.giv ?? null : null, fyPrev = co === 'SDO' ? S.SDO?.fy.prev?.giv ?? null : null;
+        const p3 = sum((c) => avg(c, 'p3')), p6 = sum((c) => avg(c, 'p6'));
+        return [
+          co ?? 'รวมทั้งหมด', target, giv, pctX(giv ?? 0, target ?? 0), base, pctX(giv ?? 0, base ?? 0),
+          cyCur, cyPrev, growth(cyCur, cyPrev), fyCur, fyPrev, growth(fyCur, fyPrev),
+          p3, pctX(giv ?? 0, p3 ?? 0), p6, pctX(giv ?? 0, p6 ?? 0),
+          co ? S[co]?.storesActive?.active_stores ?? null : null,
+          sum((c) => S[c]?.month?.bills),
+        ];
+      };
+      exportSheets.push({
+        name: 'Scorecard',
+        title: `Scorecard รายบริษัท (GIV) · ${scMonthLabel}`,
+        info: [...xInfo, ['เดือนที่คิด', scMonthLabel], ['Time gone', `${scTg.pct.toFixed(1)}% (${scTg.elapsed} จาก ${scTg.total} วันทำงาน)`]],
+        cols: [
+          { header: 'บริษัท', width: 12 },
+          { header: 'Target (GIV)', fmt: 'int', width: 15 },
+          { header: 'ยอดขาย GIV', fmt: 'int', width: 15 },
+          { header: '% ทำได้ (GIV ÷ Target)', fmt: 'pct', width: 13 },
+          { header: 'ปีก่อน (ทั้งเดือน)', fmt: 'int', width: 15 },
+          { header: '% เทียบปีก่อน (ทั้งเดือน)', fmt: 'pct', width: 13 },
+          { header: `สะสม ${scLabels.cy}`, fmt: 'int', width: 16 },
+          { header: 'ปีก่อน ช่วงเดียวกัน', fmt: 'int', width: 16 },
+          { header: 'เทียบปีก่อน (+/− %)', fmt: 'pct', width: 13 },
+          { header: `ปีงบ P&G ${scLabels.fy} (SDO)`, fmt: 'int', width: 16 },
+          { header: 'ปีก่อน ช่วงเดียวกัน (ปีงบ)', fmt: 'int', width: 16 },
+          { header: 'เทียบปีก่อน ปีงบ (+/− %)', fmt: 'pct', width: 13 },
+          { header: `เฉลี่ย 3 เดือนก่อน (${scLabels.p3})`, fmt: 'int', width: 16 },
+          { header: '% เทียบเฉลี่ย 3 เดือน', fmt: 'pct', width: 13 },
+          { header: `เฉลี่ย 6 เดือนก่อน (${scLabels.p6})`, fmt: 'int', width: 16 },
+          { header: '% เทียบเฉลี่ย 6 เดือน', fmt: 'pct', width: 13 },
+          { header: 'ร้านที่ซื้อ (Active Stores)', fmt: 'int', width: 14 },
+          { header: 'บิล', fmt: 'int', width: 12 },
+        ],
+        rows: companies.map((co) => rowOf(co)),
+        total: companies.length > 1 ? rowOf(null) : undefined,
+        coColor: 0,
+        pace: [
+          { col: 3, rule: 'tg', tg: scTg.pct }, { col: 5, rule: 'tg', tg: scTg.pct },
+          { col: 8, rule: 'growth' }, { col: 11, rule: 'growth' },
+          { col: 13, rule: 'tg', tg: scTg.pct }, { col: 15, rule: 'tg', tg: scTg.pct },
+        ],
+        notes: [
+          `สี % ที่เทียบยอดทั้งเดือน: ${PACE_LEGEND}`,
+          'เทียบปีก่อน (+/− %) = ยอดสะสมปีนี้ ÷ ปีก่อนถึงวันเดียวกัน − 100 · เขียว = ไม่น้อยกว่าปีก่อน',
+          TIP.stores, ...scNotes,
+        ],
+      });
+    }
+  }
+  const exportName = `ภาพรวมยอดขาย-${perLabel.replace(/\s+/g, '')}${companyFilter !== 'all' ? `-${companyFilter}` : ''}.xlsx`;
 
   return (
     <>
 
-      <LoadingDone error={errorMessage} />
+      <LoadingDone error={errorMessage ? (isAdmin ? errorMessage : 'ส่วนนี้ยังโหลดไม่ได้ ลองรีเฟรช หรือแจ้งผู้ดูแลระบบ') : null} />
       <Hero
         crumb="แดชบอร์ด / ภาพรวมยอดขาย"
         title="ภาพรวมยอดขาย"
-        subtitle={`${rangeLabel}${companyFilter !== 'all' ? ` · ${companyFilter}` : ' · SDO / PDC / DC'}`}
-        chips={[...(!errorMessage ? [`Time gone ${tg.pct.toFixed(1)}%`] : []), ...(latestDate ? [`ข้อมูลถึง ${formatDate(latestDate)}`] : [])]}
+        subtitle={`${perLabel}${companyFilter !== 'all' ? ` · ${companyFilter}` : ' · SDO / PDC / DC'}`}
+        chips={[...(!errorMessage ? [`Time gone ${tg.pct.toFixed(1)}%`] : []), ...(latestDate ? freshChips(latestDate, lastRefresh) : [])]}
       />
 
         <main className="container">
           {/* ─── Filter (วางทับขอบล่างของ hero) ─── */}
           <RangeFilter months={months} fromYM={fromYM} toYM={toYM} company={companyFilter} />
-          <HealthBanner issues={healthIssues} showLink={me.role === 'admin'} />
+          <HealthBanner issues={healthIssues} showLink={isAdmin} />
+          <EarlyMonthNote show={earlyMonth} toYM={toYM} company={companyFilter} path="/dashboard" />
 
-          {errorMessage && <p className="empty">โหลดข้อมูลไม่สำเร็จ — ลองกดค้นหาอีกครั้ง</p>}
+          {errorMessage && <SectionFail title="โหลดข้อมูลไม่สำเร็จ" detail={isAdmin ? errorMessage : null} isAdmin={isAdmin} />}
 
           {!errorMessage && (
             <>
@@ -623,78 +852,98 @@ export default async function SalesOverviewPage({
                 { id: 'sec-company', label: 'แยกตามบริษัท' },
                 { id: 'sec-share', label: 'สัดส่วนยอดขาย' },
                 { id: 'sec-branch', label: 'รายสาขา' },
-                ...(scorecard ? [{ id: 'sec-scorecard', label: 'Scorecard' }] : []),
+                { id: 'sec-scorecard', label: 'Scorecard' },
                 { id: 'sec-trend', label: 'แนวโน้ม' },
               ]} />
+              <OverviewExport sheets={exportSheets} fileName={exportName}
+                hint={`${perLabel} · ไฟล์มี ${exportSheets.length} ชีต: ${exportSheets.map((s) => s.name).join(' · ')} · ตัวเลขชุดเดียวกับบนจอ`} />
               <div className="section sec-anchor" id="sec-summary" style={{ gap: 24 }}>
-                {/* ─── 1. Target → Base → Time gone ─── */}
-                <PaceStrip tg={tg} giv={grandCurrent.GIV} target={grandTarget.target} base={baseStat} />
+                {/* ─── 1. Target → ปีก่อน → Time gone ─── */}
+                <div className="ov-stack">
+                  <PaceStrip tg={tg} giv={grandCurrent.GIV} target={grandTarget.target} targetOk={targetOk} targetNote={targetNote}
+                    base={baseStat} baseNote={baseNote} perLabel={perLabel} nMonths={rangeMonths.length} />
+                  <PaceLegend tgPct={tg.pct} />
+                </div>
 
-                {/* ─── 2. GIV / NIV เทียบ Target / BE / Base ─── */}
+                {/* ─── ตัวเลขที่ผู้บริหารถามบ่อย (เดือนปัจจุบัน) ─── */}
+                {showExec && <ExecStrip tg={tg} giv={grandCurrent.GIV} target={grandTarget.target} be={grandTarget.be} showBe={showBe} />}
+
+                {/* ─── 2. GIV / NIV เทียบ Target / BE / ปีก่อน ─── */}
                 <div className="grid-2">
-                  <MetricCard label="GIV" sub="ยอดก่อนหักส่วนลด" cur={grandCurrent.GIV} base={baseStat}
-                    goal={{ target: grandTarget.target, be: grandTarget.be }} tg={tg} note={targetNote} showBe={showBe} />
-                  <MetricCard label="NIV" sub="ยอดสุทธิ" cur={grandCurrent.NIV} base={baseStat} tg={tg} />
+                  <MetricCard label="GIV" sub="ยอดก่อนหักส่วนลด" cur={grandCurrent.GIV} base={baseStat} perLabel={perLabel} nMonths={rangeMonths.length}
+                    goal={{ target: grandTarget.target, be: grandTarget.be, ok: targetOk }} tg={tg} notes={[targetNote, baseNote]} showBe={showBe} />
+                  <MetricCard label="NIV" sub="ยอดสุทธิ" cur={grandCurrent.NIV} base={baseStat} tg={tg} perLabel={perLabel} nMonths={rangeMonths.length} notes={[baseNote]} />
                 </div>
 
                 {/* ─── 3. รายบริษัท ─── */}
                 <div className="section sec-anchor" id="sec-company">
-                  <div className="section-title"><h2>ยอดขายแยกตามบริษัท</h2><span>{rangeLabel} · vs Target · vs Base {baseStat.fullLabel}</span></div>
-                  <CompanyCards stats={companyStats} tg={tg} hasPrev={hasPrev} baseLabel={baseStat.fullLabel} baseOf={(co) => baseFullOf(co).GIV} />
+                  <div className="section-title"><h2>ยอดขายแยกตามบริษัท</h2><span>{perLabel} · เทียบ Target และปีก่อน ({baseStat.fullLabel})</span></div>
+                  {shareNotes.map((n) => <p key={n} className="note ov-note">{n}</p>)}
+                  <CompanyCards stats={companyStats} tg={tg} targetOk={targetOk} baseLabel={baseStat.fullLabel} baseOf={baseOfCo} />
                 </div>
 
                 {/* ─── 4. สัดส่วน บริษัท → Principal → กดเจาะดูสาขา / เซลล์ ─── */}
-                <CompanyShare id="sec-share" rows={princRows} companies={companies} detail={princDetailRows} sellerNames={sellerNames} sellerChannels={sellerChannels}
-                  coStats={Object.fromEntries(companyStats.map((c) => {
-                    const b = baseFullOf(c.company);
-                    return [c.company, { target: c.target, prev: { giv: b.GIV, niv: b.NIV }, sellers: c.sellers }];
-                  }))}
-                  nMonths={rangeMonths.length} hasPrev={hasPrev} prevLabel={prevRangeLabel}
-                  targets={branchTargets} prevDetail={princDetailBaseRows} baseLabel={baseStat.fullLabel}
-                  sellerTargets={sellerTargets} timeGonePct={tg.pct} />
+                <SectionBoundary title="สัดส่วนยอดขาย" isAdmin={isAdmin}>
+                  {/* key จาก URL → เปลี่ยน filter ด้านบนแล้วบริษัท / Principal ที่เลือกในการ์ดเริ่มใหม่ ไม่ค้างค่าเก่า */}
+                  <CompanyShare key={`${fromYM}|${toYM}|${companyFilter}`} id="sec-share" rows={princRows} companies={companies} detail={princDetailRows} sellerNames={sellerNames} sellerChannels={sellerChannels}
+                    coStats={Object.fromEntries(companyStats.map((c) => {
+                      const b = baseFullOf(c.company);
+                      return [c.company, { target: c.target, prev: { giv: b.GIV, niv: b.NIV }, sellers: c.sellers }];
+                    }))}
+                    nMonths={rangeMonths.length} hasPrev={hasPrev} prevLabel={prevRangeLabel}
+                    targets={branchTargets} prevDetail={princDetailBaseRows} baseLabel={baseStat.fullLabel}
+                    sellerTargets={sellerTargets} timeGonePct={tg.pct}
+                    periodLabel={perLabel} targetOk={targetOk} baseOk={baseOk} notes={shareNotes} />
+                </SectionBoundary>
 
                 {/* ─── 5. ยอดขายรายสาขา ─── */}
                 <div className="section sec-anchor" id="sec-branch">
-                  <div className="section-title"><h2>ยอดขายรายสาขา</h2><span>{rangeLabel} · Time gone {tg.pct.toFixed(1)}%</span></div>
+                  <div className="section-title"><h2>ยอดขายรายสาขา</h2><span>{perLabel} · Time gone {tg.pct.toFixed(1)}%</span></div>
                   {princDetailRows ? (
-                    <BranchSales cur={princDetailRows} prev={princDetailPrevRows} base={princDetailBaseRows} baseLabel={baseStat.fullLabel} targets={branchTargets} companies={companies}
-                      curLabel={rangeLabel} prevLabel={prevRangeLabel} nMonths={rangeMonths.length} timeGonePct={tg.pct} showBe={showBe} />
+                    <SectionBoundary title="ยอดขายรายสาขา" isAdmin={isAdmin}>
+                      {/* key จาก URL → ตัวกรองบริษัท / Princ ในการ์ดเริ่มใหม่เมื่อเปลี่ยน filter ด้านบน (B15) */}
+                      <BranchSales key={`${fromYM}|${toYM}|${companyFilter}`}
+                        cur={princDetailRows} prev={princDetailPrevRows} base={princDetailBaseRows} baseLabel={baseStat.fullLabel} targets={branchTargets} companies={companies}
+                        curLabel={perLabel} prevLabel={prevRangeLabel} nMonths={rangeMonths.length} timeGonePct={tg.pct} showBe={showBe}
+                        targetOk={targetOk} baseOk={baseOk} notes={shareNotes} />
+                    </SectionBoundary>
                   ) : (
-                    <p className="empty">รอข้อมูลรายสาขา — รัน supabase/princ_store.sql ใน Supabase ก่อน</p>
+                    <SectionFail title="ยอดขายรายสาขา" isAdmin={isAdmin}
+                      detail={isAdmin ? 'ไม่ได้ข้อมูลรายสาขา: ฟังก์ชัน dashboard_branch_princ (supabase/princ_store.sql) ยังไม่มี หรือเรียกไม่สำเร็จ' : null} />
                   )}
                 </div>
 
-                {/* ─── 6. Scorecard รายบริษัท ─── */}
-                {scorecard && (
-                  <div className="section sec-anchor" id="sec-scorecard">
-                    <div className="section-title"><h2>Scorecard รายบริษัท</h2><span>SDO / PDC / DC · ตามนิยาม KPI ฝ่ายขาย</span></div>
-                    <ScorecardView
-                      sc={scorecard}
-                      companies={companies}
-                      targets={Object.fromEntries(companies.map((co) => [co, sumTargets(targetRows.filter((t) => t.ym === toYM && normalizeCompany(t.company) === co))]))}
-                      tg={timeGone([toYM])}
-                      rangeLabel={rangeLabel}
-                      monthLabel={formatThaiMonth(toYM) + (toYM === latestDate.slice(0, 7) ? ` (ถึง ${formatDate(latestDate)})` : '')}
-                      labels={{
-                        cy: ymRange(scorecard.ranges.cy), fy: ymRange(scorecard.ranges.fy),
-                        p3: ymRange(scorecard.ranges.p3), p6: ymRange(scorecard.ranges.p6), storesP3: ymRange(scorecard.ranges.storesP3),
-                      }}
-                      typeStats={typeStats}
-                      baseFull={Object.fromEntries(companies.map((co) => {
-                        const b = sumGIVNIV((prevFullByYM.get(toYM) ?? []).filter((r) => normalizeCompany(r.Company) === co));
-                        return [co, { giv: b.GIV, niv: b.NIV }];
-                      }))}
-                      maxRangeMonths={MAX_RANGE_MONTHS}
-                    />
-                  </div>
-                )}
+                {/* ─── 6. Scorecard รายบริษัท — พังเฉพาะส่วนนี้ ไม่ลากทั้งหน้า ─── */}
+                <div className="section sec-anchor" id="sec-scorecard">
+                  <div className="section-title"><h2>Scorecard รายบริษัท</h2><span>{companies.join(' / ')} · ตามนิยาม KPI ฝ่ายขาย</span></div>
+                  {scorecard && scLabels ? (
+                    <SectionBoundary title="Scorecard รายบริษัท" isAdmin={isAdmin}>
+                      <ScorecardView
+                        sc={scorecard}
+                        companies={companies}
+                        targets={scTargets}
+                        tg={scTg}
+                        rangeLabel={rangeLabel}
+                        monthLabel={scMonthLabel}
+                        labels={scLabels}
+                        typeStats={typeStats}
+                        baseFull={scBase}
+                        maxRangeMonths={MAX_RANGE_MONTHS}
+                        notes={scNotes}
+                        isAdmin={isAdmin}
+                      />
+                    </SectionBoundary>
+                  ) : (
+                    <SectionFail title="Scorecard รายบริษัท" detail={isAdmin ? scorecardError : null} isAdmin={isAdmin} />
+                  )}
+                </div>
 
                 {/* ─── ยอดสะสม / ค่าเฉลี่ย 3 · 6 เดือน — ซ่อนไว้ก่อน (เปิดด้วย SHOW_PERIODS) ─── */}
                 {SHOW_PERIODS && (
                 <div className="section">
                   <div className="section-title">
                     <h2>ยอดสะสมและค่าเฉลี่ยย้อนหลัง</h2>
-                    <span>นับถึง {formatThaiMonth(toYM)} · เดือนปัจจุบันนับถึง {formatDate(latestDate)} (MTD)</span>
+                    <span>นับถึง {formatThaiMonth(toYM)} · เดือนปัจจุบันนับถึง {formatDate(latestDate)}</span>
                   </div>
                   <PeriodTable metric="GIV" periods={periods} />
                   <PeriodTable metric="NIV" periods={periods} />
@@ -706,11 +955,13 @@ export default async function SalesOverviewPage({
                 <section className="card sec-anchor" id="sec-trend">
                   <header className="card-head">
                     <div>
-                      <h3 className="card-title">แนวโน้มยอดขายรายเดือน</h3>
-                      <p className="card-sub">{trendMonths.length > 0 ? formatRange(trendMonths[0], trendMonths[trendMonths.length - 1]) : ''} · บาท</p>
+                      <h3 className="card-title">แนวโน้มยอดขายรายเดือน<InfoTip title="แนวโน้มยอดขาย">{TIP.trend}</InfoTip></h3>
+                      <p className="card-sub">{trendMonths.length > 0 ? formatRange(trendMonths[0], trendMonths[trendMonths.length - 1]) : ''} · บาท{partialYM ? ` · ${formatThaiMonth(partialYM)} ยังไม่จบเดือน (${partialLabel})` : ''}</p>
                     </div>
                   </header>
-                  <TrendLineChart points={trendPoints} />
+                  <SectionBoundary title="แนวโน้มยอดขาย" isAdmin={isAdmin}>
+                    <OverviewTrend points={trendPoints} partialYM={partialYM} partialLabel={partialLabel} />
+                  </SectionBoundary>
                 </section>
 
               </div>

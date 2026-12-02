@@ -1,7 +1,12 @@
+-- ⛔ ห้ามรันซ้ำทั้งไฟล์ — branch_refresh ถูกแทนที่ด้วย supabase/match_backend.sql
+--    (รุ่นในไฟล์นี้ไม่มีคอลัมน์หัวรหัสสินค้า และไม่ตัดเอกสารใน doc_exclude — princ_store.sql เปลี่ยน primary key ของตารางไปแล้ว)
+--    ที่ยังเป็นนิยามปัจจุบันในไฟล์นี้: ตาราง sales_branch_daily (โครงเริ่มต้น), dashboard_branch, branch_backfill_step
+--    ต้องแก้ dashboard_branch → คัดลอกเฉพาะฟังก์ชันนั้นไปรัน
+-- (ข้อความด้านล่างคือคำอธิบายเดิมของไฟล์ เก็บไว้ดูประวัติ)
 -- RSM Sales Dashboard — ยอดขายรายสาขา (RSM / UTH / KKC / RCB / BON / PSL / PTT / SRT / HDY)
 -- สาขามาจาก vw_lg014.bplname เช่น "7 RSM (Nakhon Ratchasima)", "1. PDCRSM (Nakhon Ratchasima)", "4. DCHDY (Hat Yai)"
 -- กฎ GIV / NIV / series / ของแถม / เซลล์ที่นับ เหมือน dashboard_refresh + dashboard_sales ทุกอย่าง
--- รันทั้งไฟล์ใน Supabase › SQL Editor ครั้งเดียว (รันซ้ำได้)
+-- รันทั้งไฟล์ใน Supabase › SQL Editor ครั้งเดียว (ห้ามรันซ้ำ — ดูหัวไฟล์)
 
 -- 1) ตารางสรุป: 1 แถว = บริษัท × วัน × สาขา × เซลล์ --------------------------------
 create table if not exists public.sales_branch_daily (

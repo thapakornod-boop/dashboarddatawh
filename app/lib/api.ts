@@ -109,7 +109,7 @@ function supabaseHeaders() {
 }
 
 // RPC ที่คืนค่าเดียว (ไม่ใช่ตาราง) เช่น dashboard_latest_date / dashboard_sales
-async function rpcScalar<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+export async function rpcScalar<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
     method: 'POST',
     headers: supabaseHeaders(),
@@ -187,7 +187,7 @@ export async function selectAll<T>(query: string): Promise<T[]> {
 const CACHE_MS = 5 * 60 * 1000;
 const memo = new Map<string, { at: number; value: Promise<unknown> }>();
 
-function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
+export function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
   const hit = memo.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value as Promise<T>;
   const value = load();
@@ -448,6 +448,19 @@ export type CronJob = {
   last_status: string | null; last_start: string | null; last_end: string | null; last_message: string | null;
   last_ok: string | null; fails_24h: number;
 };
+// เวลารอบอัปเดตยอดขายล่าสุดที่สำเร็จ (job dashboard-refresh) เป็นเวลาไทย "HH:MM น." หรือ "2/12 06:30 น." ถ้าไม่ใช่วันนี้
+export function getLastRefresh(): Promise<string | null> {
+  return cached('last-refresh', async () => {
+    const jobs = await getCronStatus();
+    const ok = jobs?.find((j) => j.jobname === 'dashboard-refresh')?.last_ok;
+    if (!ok) return null;
+    const t = new Date(new Date(ok).getTime() + 7 * 3600_000).toISOString();
+    const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+    const hm = `${t.slice(11, 16)} น.`;
+    return t.slice(0, 10) === today ? hm : `${Number(t.slice(8, 10))}/${Number(t.slice(5, 7))} ${hm}`;
+  }).catch(() => null);
+}
+
 export async function getCronStatus(): Promise<CronJob[] | null> {
   try {
     return (await rpc<CronJob>('cron_status', {})).map((j) => ({ ...j, fails_24h: Number(j.fails_24h) }));

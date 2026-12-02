@@ -38,19 +38,21 @@ export async function loadCreditSellers(opts: {
     getLG014Summary({ startDate: from, endDate: givTo }),
     getTargets(months[0] ?? fromYM, toYM).catch(() => ({ rows: [], months: [], updatedAt: '' })),
   ]);
-  const channels: Record<string, string> = {};
+  // รหัสเดียวกันใช้คนละบริษัทได้ (เช่น RCR001 / KCR001: DC = KHA คนหนึ่ง · PDC = อีกคน)
+  //   → Channel / ชื่อ / สาขาเก็บแยกตามบริษัท (Channel ของบริษัทหนึ่งไม่ไปตัดสินประเภทเซลล์ของอีกบริษัท)
+  const channelsByCo: Record<string, Record<string, string>> = {};
   const names: Record<string, string> = {};
   const branches: Record<string, string> = {};
-  // รหัสเดียวกันใช้คนละบริษัทได้ (เช่น RCR001 / KCR001: DC = KHA คนหนึ่ง · PDC = อีกคน) → ชื่อ / สาขาเก็บแยก "บริษัท|เซลล์"
   for (const t of [...targets.rows].sort((a, b) => a.ym.localeCompare(b.ym))) {
-    const k = `${normalizeCompany(t.company)}|${t.seller}`;
-    if (t.channel) channels[t.seller] = t.channel;
+    const co = normalizeCompany(t.company);
+    const k = `${co}|${t.seller}`;
+    if (t.channel) (channelsByCo[co] ??= {})[t.seller] = t.channel;
     if (t.name) names[k] = t.name;
     if (t.branch) branches[k] = t.branch;
   }
   const credit = block.bySeller
     .map((r) => ({ company: normalizeCompany(r.Company), seller: r.Seller, princ: r.Company === 'SDO' ? 'P&G' : r.Princ ?? '' }))
-    .filter((r) => companies.includes(r.company) && sellerTypeOf(r.company, r.seller, channels) === 'CREDIT');
+    .filter((r) => companies.includes(r.company) && sellerTypeOf(r.company, r.seller, channelsByCo[r.company] ?? {}) === 'CREDIT');
   const keys = credit.map((r) => `${r.company}|${r.seller}`);
   const princOf = new Map(credit.map((r) => [`${r.company}|${r.seller}`, r.princ]));
 

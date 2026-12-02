@@ -1197,4 +1197,38 @@ export const DASHBOARD_CSS = `
         @keyframes sk-shine { from { background-position: 200% 0; } to { background-position: -200% 0; } }
         @keyframes sk-spin { to { transform: rotate(360deg); } }
         @media (prefers-reduced-motion: reduce) { .sk, .sk-spinner { animation: none; } }
+
+        /* ── focus กลาง: ทุกปุ่ม / ลิงก์ / ช่องติ๊ก ใช้วงสีแบรนด์ ไม่ใช้กรอบดำของเบราว์เซอร์ ── */
+        a:focus-visible, button:focus-visible, [tabindex]:focus-visible, summary:focus-visible,
+        input[type=checkbox]:focus-visible, input[type=radio]:focus-visible, select:focus-visible {
+          outline: none; box-shadow: 0 0 0 3px var(--ring);
+        }
+        .sb-item:focus-visible { box-shadow: 0 0 0 3px rgba(255,255,255,0.55); }
+        .princ-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); }
+
+        /* ── ⓘ วิธีคำนวณ (InfoTip) ── */
+        .infotip { position: relative; display: inline-flex; vertical-align: middle; margin-left: 4px; }
+        .infotip-btn {
+          width: 18px; height: 18px; border-radius: 9999px; border: 1px solid var(--brand-100); background: var(--brand-50);
+          color: var(--primary); font: italic 600 11px/1 Georgia, 'Times New Roman', serif; cursor: pointer; display: grid; place-items: center; padding: 0;
+        }
+        .infotip-btn:hover, .infotip-btn[aria-expanded=true] { background: var(--primary); color: #FFFFFF; border-color: var(--primary); }
+        .infotip-pop {
+          position: absolute; top: calc(100% + 6px); z-index: 40; width: min(320px, 80vw);
+          background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
+          box-shadow: 0 10px 28px rgba(15,27,51,0.16); padding: 10px 12px; display: grid; gap: 4px;
+          font: 400 13px/1.55 var(--font-body); text-align: left; white-space: normal; letter-spacing: 0; text-transform: none;
+        }
+        .infotip-start { left: -8px; }
+        .infotip-end { right: -8px; }
+        .infotip-title { font-size: 13px; color: var(--text); }
+        .infotip-body { color: var(--text-2); display: grid; gap: 4px; }
+        .infotip-body b { color: var(--text); }
+
+        /* ── แถบ "เดือนนี้เพิ่งเริ่ม" ── */
+        .early-note { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between;
+          border: 1px solid var(--brand-100); background: var(--brand-50); color: var(--brand-900); border-radius: 12px; padding: 10px 16px; font-size: 14px; }
+        .early-note a { color: var(--primary); font-weight: 600; text-decoration: none; white-space: nowrap; }
+        .early-note a:hover { text-decoration: underline; }
+        p.legend-line { display: block; width: auto; height: auto; border-top: none; font-size: 12.5px; color: var(--text-2); }
 `;

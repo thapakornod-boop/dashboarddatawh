@@ -1,28 +1,32 @@
 'use client';
 
-// ปุ่ม "บันทึก STANGS ลง Supabase" (หน้าสถานะระบบ)
+// ปุ่ม "อัปเดตข้อมูล STANGS จากชีต"
+//   where="stangs" (หน้า STANGS): ทุกคนกดได้ ทุก 5 นาที · where="status" (หน้าสถานะระบบ): admin กดได้ทันที
+//   ชีตมีวันที่ผิด / คอลัมน์หาย → ไม่ลบข้อมูลเดิม และแสดงข้อความบอกว่าต้องแก้อะไร
 import { useTransition } from 'react';
 import { syncStangsNow } from '@/app/dashboard/status/actions';
+import { syncStangsFromPage } from '@/app/dashboard/stangs/actions';
 import { closeLoading, showError, showLoading, showToast } from '@/app/components/Loading';
 
-export default function StangsSyncButton() {
+export default function StangsSyncButton({ where = 'status', className = 'clear-btn' }: { where?: 'status' | 'stangs'; className?: string }) {
   const [pending, start] = useTransition();
   const onClick = () => {
-    showLoading('กำลังบันทึก STANGS ลง Supabase', 'อ่าน Seller / Visit / Compliance จาก Google Sheet');
+    showLoading('กำลังอัปเดตข้อมูล STANGS จากชีต', 'อ่านแท็บ Seller / Visit / Compliance แล้วตรวจวันที่ก่อนบันทึก (ราว 10–30 วินาที)');
     start(async () => {
       try {
-        const r = await syncStangsNow();
+        const r = where === 'stangs' ? await syncStangsFromPage() : await syncStangsNow();
         closeLoading();
-        showToast(`บันทึกแล้ว · ${r.date_from} ถึง ${r.date_to} · เข้าพบ ${r.visits?.toLocaleString('th-TH')} ครั้ง`);
+        if (r.ok) showToast(r.message);
+        else showError('ยังไม่ได้อัปเดต', r.message);
       } catch (err) {
         closeLoading();
-        showError('บันทึกไม่สำเร็จ', err instanceof Error ? err.message : String(err));
+        showError('อัปเดตไม่สำเร็จ', err instanceof Error ? err.message : String(err));
       }
     });
   };
   return (
-    <button type="button" className="clear-btn" onClick={onClick} disabled={pending}>
-      ⇪ บันทึก STANGS ลง Supabase ตอนนี้
+    <button type="button" className={className} onClick={onClick} disabled={pending}>
+      ↻ อัปเดตข้อมูล STANGS จากชีต
     </button>
   );
 }

@@ -3,7 +3,10 @@
 import { useMemo, useRef, useState } from 'react';
 import type { BranchPrincRow } from '@/app/lib/api';
 import { COMPANY_COLORS, fmtInt, fmtNum, fmtShort, paceColor } from '@/app/lib/format';
-import { rank as branchRank } from '@/app/components/BranchSales';
+import { rank as branchRank } from '@/app/lib/branchOrder';
+import { TIP } from '@/app/lib/overviewTips';
+import InfoTip from '@/app/components/InfoTip';
+import PaceLegend from '@/app/components/PaceLegend';
 
 // สัดส่วนยอดขาย: ภาพรวมทั้งหมดก่อน → เลือกบริษัท → เห็น Principal ทั้งหมดของบริษัทนั้น (ไม่มี scroll)
 // → กด Principal เพื่อเจาะดูว่า สาขาไหน / เซลล์คนไหน ขายได้มากที่สุด
@@ -40,9 +43,12 @@ export type CoStat = { target: number; prev: { giv: number; niv: number }; selle
 export type PrincTarget = { company: string; branch: string; principal: string; target: number };
 export type SellerTarget = { company: string; seller: string; principal: string; target: number };
 
+// targetOk / baseOk = ทุกเดือนในช่วงมี Target / ยอดปีก่อน → ไม่ครบไม่คิด % (กัน % สูงเกินจริง) · notes = คำเตือนที่แสดงข้าง %
+// periodLabel = ป้ายช่วงของยอด (แทนคำว่า MTD) เช่น "1–2 ธ.ค. 2026" / "ทั้งเดือน พ.ย. 2026"
 export default function CompanyShare({
   rows, companies, detail, sellerNames = {}, sellerChannels = {}, nMonths = 1, hasPrev = false,
   targets = [], prevDetail = [], baseLabel = '', sellerTargets = [], timeGonePct = 0, id,
+  periodLabel = '', targetOk = true, baseOk = true, notes = [],
 }: {
   id?: string;
   rows: CompanyPrincRow[]; companies: string[]; detail?: BranchPrincRow[] | null;
@@ -50,6 +56,7 @@ export default function CompanyShare({
   coStats?: Record<string, CoStat>; nMonths?: number; hasPrev?: boolean; prevLabel?: string;
   targets?: PrincTarget[]; prevDetail?: BranchPrincRow[]; baseLabel?: string;
   sellerTargets?: SellerTarget[]; timeGonePct?: number;
+  periodLabel?: string; targetOk?: boolean; baseOk?: boolean; notes?: string[];
 }) {
   // "KVN008 (VAN)" — ประเภทจากคอลัมน์ Channel ในชีต · SDO ที่ไม่มีในชีตใช้ตัวอักษรในรหัส เช่น 708PS07 → PS, 700MS03 → MS
   const typeOf = (seller: string) => sellerChannels[seller] ?? (/^\d+([A-Z]+)\d*$/.exec(seller)?.[1] ?? '');
@@ -164,23 +171,35 @@ export default function CompanyShare({
   const pickCompany = (co: string) => { setSelected(co); setPrinc(null); };
   const topSellerKey = drill?.sellers[0]?.key;
 
-  const lens = byCompany.map((c) => (total > 0 ? (Math.max(c.value, 0) / total) * C : 0));
+  // วงล้อม: ยอดติดลบ (เช่นต้นเดือนมีแต่ใบลดหนี้) ไม่มีชิ้น และคิดความยาวจากผลรวมเฉพาะค่าบวก → ชิ้นไม่ล้นวง
+  const posTotal = byCompany.reduce((s, c) => s + Math.max(c.value, 0), 0);
+  const lens = byCompany.map((c) => (posTotal > 0 ? (Math.max(c.value, 0) / posTotal) * C : 0));
   const slices = byCompany.map((c, i) => ({
     ...c,
     len: lens[i],
     offset: lens.slice(0, i).reduce((s, l) => s + l, 0), // ความยาวสะสมของชิ้นก่อนหน้า
     pct: total ? (c.value / total) * 100 : 0,
   }));
+  // ความกว้างแถบ 0–100% เสมอ (ค่าติดลบ / เกิน 100% ไม่ทำให้แถบล้น)
+  const clampW = (p: number) => `${Math.min(Math.max(Number.isFinite(p) ? p : 0, 0), 100)}%`;
 
   const label = metric.toUpperCase();
   const barColor = sel === ALL ? '#1F66E5' : COMPANY_COLORS[sel];
   const pctOf = (v: number, base: number) => (base ? `${((v / base) * 100).toFixed(1)}%` : '–');
+  const pctNum = (v: number, base: number) => (base ? (v / base) * 100 : null);
 
   return (
     <section className="card share sec-anchor" id={id}>
       <header className="card-head">
         <div>
-          <h3 className="card-title">สัดส่วนยอดขาย</h3>
+          <h3 className="card-title">
+            สัดส่วนยอดขาย{periodLabel ? ` · ${periodLabel}` : ''}
+            <InfoTip title="สัดส่วนยอดขาย">
+              <span>{TIP.share} (ถ้าเลือก NIV ใช้ NIV แทน)</span>
+              <span><b>Principal</b> {TIP.princShare}</span>
+              <span>ยอดของบริษัทที่ติดลบ (เช่น มีแต่ใบลดหนี้) จะไม่มีชิ้นในวงกลม</span>
+            </InfoTip>
+          </h3>
           <p className="card-sub">เลือกบริษัท → กด Principal เพื่อดูว่าสาขาไหน / เซลล์คนไหนขายดีที่สุด</p>
         </div>
         <div className="seg" role="tablist" aria-label="ตัวชี้วัด">
@@ -232,7 +251,7 @@ export default function CompanyShare({
               <span className="tile-name"><span className="dot" style={{ background: COMPANY_COLORS[s.company] }} />{s.company}</span>
               <span className="tile-val">{fmtInt(s.value)}</span>
               <span className="tile-meta">บาท · {s.pct.toFixed(1)}%</span>
-              <span className="tile-share"><span style={{ width: `${s.pct}%`, background: COMPANY_COLORS[s.company] }} /></span>
+              <span className="tile-share"><span style={{ width: clampW(s.pct), background: COMPANY_COLORS[s.company] }} /></span>
             </button>
           ))}
         </div>
@@ -263,7 +282,7 @@ export default function CompanyShare({
                     ))}
                   </span>
                   <span className="princ-bar">
-                    <span style={{ width: `${Math.max((p.value / maxPrinc) * 100, 0)}%`, background: barColor }} />
+                    <span style={{ width: clampW((p.value / maxPrinc) * 100), background: barColor }} />
                   </span>
                 </span>
                 <span className="princ-num">
@@ -316,38 +335,55 @@ export default function CompanyShare({
               <b>{drill.branches.length} สาขา · {drill.sellers.length} เซลล์</b>
               <span className="muted">ทั้ง {sel === ALL ? 'ทุกบริษัท' : sel}</span>
             </div>
-            {/* Target (ปีนี้) / Base (ปีก่อนทั้งเดือน) / ยอดขายเฉลี่ย ของ Principal นี้ */}
+            {/* Target (ปีนี้) / ปีก่อนทั้งเดือน / ยอดขายเฉลี่ย ของ Principal นี้ · สีเทียบ Time gone (กฎเดียวกับทั้งหน้า) */}
             <div className="drill-kpi">
-              <span className="eyebrow">Target ปีนี้ (GIV)</span>
+              <span className="eyebrow">Target (GIV)<InfoTip title="Target ของ Principal">{TIP.vsTarget}</InfoTip></span>
               <b>{drill.target ? fmtInt(drill.target) : '–'}</b>
-              <span className="muted">{drill.target ? <>ทำได้ <b className={drill.giv >= drill.target ? 'drill-up' : 'drill-down'}>{pctOf(drill.giv, drill.target)}</b> ของ Target</> : 'ไม่มี Target ในชีต'}</span>
+              <span className="muted">
+                {!drill.target ? 'ไม่มี Target ในชีต'
+                  : !targetOk ? 'บางเดือนในช่วงไม่มี Target จึงไม่คิด %'
+                  : <>ทำได้ <b style={{ color: paceColor(pctNum(drill.giv, drill.target), timeGonePct) }}>{pctOf(drill.giv, drill.target)}</b> ของ Target{metric === 'niv' ? ' (คิดจาก GIV เสมอ)' : ''}</>}
+              </span>
             </div>
             <div className="drill-kpi">
-              <span className="eyebrow">Base ปีก่อน ({label})</span>
+              <span className="eyebrow">ปีก่อน (ทั้งเดือน) · {label}<InfoTip title="ปีก่อน (ทั้งเดือน)">{TIP.base}</InfoTip></span>
               <b>{hasPrev && drill.prev ? fmtInt(drill.prev) : '–'}</b>
-              <span className="muted">{hasPrev && drill.prev ? <>ทำได้ <b className={drill.sum >= drill.prev ? 'drill-up' : 'drill-down'}>{pctOf(drill.sum, drill.prev)}</b> ของ Base · {baseLabel}</> : 'ไม่มีข้อมูล'}</span>
+              <span className="muted">
+                {!(hasPrev && drill.prev) ? 'ไม่มีข้อมูล'
+                  : !baseOk ? 'บางเดือนในช่วงไม่มียอดปีก่อน จึงไม่คิด %'
+                  : <>ทำได้ <b style={{ color: paceColor(pctNum(drill.sum, drill.prev), timeGonePct) }}>{pctOf(drill.sum, drill.prev)}</b> ของปีก่อน · {baseLabel}</>}
+              </span>
             </div>
             <div className="drill-kpi">
-              <span className="eyebrow">ยอดขายเฉลี่ย</span>
+              <span className="eyebrow">เฉลี่ยต่อเซลล์ต่อเดือน<InfoTip title="เฉลี่ยต่อเซลล์ต่อเดือน" align="end">{TIP.perSeller}</InfoTip></span>
               <b>{drill.sellers.length ? fmtInt(drill.sum / Math.max(nMonths, 1) / drill.sellers.length) : '–'}</b>
               <span className="muted">{label} ÷ {nMonths} เดือน ÷ {drill.sellers.length} เซลล์</span>
             </div>
           </div>
 
           {/* ── แยกตามสาขา: 1 ตารางต่อสาขา · แถวแรก = รวมสาขา · ถัดไป = เซลล์ในสาขานั้น ── */}
-          <span className="eyebrow">ยอดตามสาขา · เซลล์ในแต่ละสาขา</span>
+          <span className="eyebrow">
+            ยอดตามสาขา · เซลล์ในแต่ละสาขา
+            <InfoTip title="วิธีคำนวณ">
+              <span><b>Target</b> {TIP.target}</span>
+              <span><b>ปีก่อน (ทั้งเดือน)</b> {TIP.base}</span>
+              <span><b>ยอด</b> = {label} ของช่วง {periodLabel}</span>
+              <span><b>% ทำได้</b> {TIP.vsTarget}</span>
+              <span><b>สัดส่วนในสาขา</b> {TIP.contrib}</span>
+            </InfoTip>
+          </span>
+          <PaceLegend tgPct={timeGonePct} />
           <p className="drill-note">
-            <b>Target</b> = เป้าปีนี้จากชีต (GIV) · <b>Base</b> = ยอดปีก่อนทั้งเดือน ({baseLabel}) · <b>MTD</b> = ยอดปีนี้ถึงวันล่าสุด ·
-            <b> % vs Target</b> = MTD ÷ Target · <b>% vs Base</b> = MTD ÷ Base (เขียว = ถึง Time gone {timeGonePct.toFixed(1)}% แล้ว) ·
-            <b> Contribution</b> = ยอดของเซลล์ ÷ ยอดรวมของสาขา × 100 (ทุกคนในสาขารวมกัน = 100%) · แถวสาขา = สัดส่วนของสาขาจากยอดรวม Principal
+            ยอด = {label} ของช่วง {periodLabel} · % ทำได้ คิดจาก GIV ÷ Target เสมอ (Target ตั้งเป็นยอด GIV) · ปีก่อน = {baseLabel}
             {companies.includes('SDO') ? ' · Target ของเซลล์ SDO ในชีตตั้งเป็นรหัสเขต จึงจับคู่รายคนไม่ได้ (แสดง –)' : ''}
           </p>
+          {notes.map((n) => <p key={n} className="note ov-note">{n}</p>)}
           <div className="drill-branches drill-tables">
             {drill.branches.map((b, i) => {
               const open = openBranches.has(b.key);
               const shown = open ? b.sellers : b.sellers.slice(0, BRANCH_SELLERS);
-              const pc = (cur: number, base: number) => {
-                if (!base) return <span className="muted">–</span>;
+              const pc = (cur: number, base: number, ok: boolean) => {
+                if (!base || !ok) return <span className="muted">–</span>;
                 const p = (cur / base) * 100;
                 return <b style={{ color: paceColor(p, timeGonePct) }}>{p.toFixed(1)}%</b>;
               };
@@ -357,12 +393,12 @@ export default function CompanyShare({
                     <thead>
                       <tr>
                         <th>เซลล์</th>
-                        <th className="r">Target</th>
-                        <th className="r">Base</th>
-                        <th className="r">MTD ({label})</th>
-                        <th className="r">% vs Target</th>
-                        <th className="r">% vs Base</th>
-                        <th className="r">Contribution</th>
+                        <th className="r"><span className="ov-th">Target<InfoTip title="Target">{TIP.target}</InfoTip></span></th>
+                        <th className="r"><span className="ov-th">ปีก่อน (ทั้งเดือน)<InfoTip title="ปีก่อน (ทั้งเดือน)">{TIP.base}</InfoTip></span></th>
+                        <th className="r"><span className="ov-th">ยอด {label}<InfoTip title={`ยอด ${label}`} align="end">{metric === 'giv' ? TIP.giv : TIP.niv} · ช่วง {periodLabel}</InfoTip></span></th>
+                        <th className="r"><span className="ov-th">% ทำได้ (GIV ÷ Target)<InfoTip title="% ทำได้" align="end">{TIP.vsTarget}</InfoTip></span></th>
+                        <th className="r"><span className="ov-th">% เทียบปีก่อน<InfoTip title="% เทียบปีก่อน" align="end">{TIP.base}</InfoTip></span></th>
+                        <th className="r"><span className="ov-th">สัดส่วนในสาขา<InfoTip title="สัดส่วนในสาขา" align="end">{TIP.contrib}</InfoTip></span></th>
                       </tr>
                     </thead>
                     <tbody>
@@ -374,11 +410,11 @@ export default function CompanyShare({
                           </span>
                         </td>
                         <td className="r" data-label="Target">{b.target ? fmtInt(b.target) : '–'}</td>
-                        <td className="r" data-label="Base">{hasPrev && b.base ? fmtInt(b.base) : '–'}</td>
-                        <td className="r strong" data-label={`MTD (${label})`}>{fmtInt(b.value)}</td>
-                        <td className="r" data-label="% vs Target">{pc(b.giv, b.target)}</td>
-                        <td className="r" data-label="% vs Base">{hasPrev ? pc(b.value, b.base) : '–'}</td>
-                        <td className="r" data-label="Contribution" title="สัดส่วนของสาขาจากยอดรวม Principal">{pctOf(b.value, drill.sum)}</td>
+                        <td className="r" data-label="ปีก่อน (ทั้งเดือน)">{hasPrev && b.base ? fmtInt(b.base) : '–'}</td>
+                        <td className="r strong" data-label={`ยอด ${label}`}>{fmtInt(b.value)}</td>
+                        <td className="r" data-label="% ทำได้ (GIV ÷ Target)">{pc(b.giv, b.target, targetOk)}</td>
+                        <td className="r" data-label="% เทียบปีก่อน">{hasPrev ? pc(b.value, b.base, baseOk) : '–'}</td>
+                        <td className="r" data-label="สัดส่วนในสาขา" title="สัดส่วนของสาขาจากยอดรวม Principal">{pctOf(b.value, drill.sum)}</td>
                       </tr>
                       {shown.map((s) => (
                         <tr key={s.key}>
@@ -392,12 +428,12 @@ export default function CompanyShare({
                             </span>
                           </td>
                           <td className="r" data-label="Target">{s.target ? fmtInt(s.target) : '–'}</td>
-                          <td className="r" data-label="Base">{hasPrev && s.base ? fmtInt(s.base) : '–'}</td>
-                          <td className="r strong" data-label={`MTD (${label})`}>{fmtInt(s.value)}</td>
-                          <td className="r" data-label="% vs Target">{pc(s.giv, s.target)}</td>
-                          <td className="r" data-label="% vs Base">{hasPrev ? pc(s.value, s.base) : '–'}</td>
-                          <td className="r" data-label="Contribution">
-                            <span className="drill-contrib"><span className="princ-bar"><span style={{ width: `${Math.max(b.value ? (s.value / b.value) * 100 : 0, 0)}%`, background: barColor }} /></span><b>{pctOf(s.value, b.value)}</b></span>
+                          <td className="r" data-label="ปีก่อน (ทั้งเดือน)">{hasPrev && s.base ? fmtInt(s.base) : '–'}</td>
+                          <td className="r strong" data-label={`ยอด ${label}`}>{fmtInt(s.value)}</td>
+                          <td className="r" data-label="% ทำได้ (GIV ÷ Target)">{pc(s.giv, s.target, targetOk)}</td>
+                          <td className="r" data-label="% เทียบปีก่อน">{hasPrev ? pc(s.value, s.base, baseOk) : '–'}</td>
+                          <td className="r" data-label="สัดส่วนในสาขา">
+                            <span className="drill-contrib"><span className="princ-bar"><span style={{ width: clampW(b.value ? (s.value / b.value) * 100 : 0), background: barColor }} /></span><b>{pctOf(s.value, b.value)}</b></span>
                           </td>
                         </tr>
                       ))}

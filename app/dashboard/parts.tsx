@@ -3,7 +3,7 @@ import Image from 'next/image';
 import { FilterForm, LogoutButton } from '@/app/components/Loading';
 import { RangePresets } from '@/app/components/RangePresets';
 import { logout } from '@/app/login/actions';
-import { COMPANY_ORDER, formatRange, formatThaiMonth } from '@/app/lib/period';
+import { COMPANY_ORDER, formatDate, formatRange, formatThaiMonth, monthCloseNote, prevYM } from '@/app/lib/period';
 
 export function IconLogout() {
   return (
@@ -39,14 +39,38 @@ export function Hero({ crumb, title, subtitle, chips }: { crumb: string; title: 
 }
 
 // แถบเตือนข้อมูลไม่อัปเดต / เข้าไม่ครบ (จาก lib/health) — ไม่มีปัญหาไม่แสดงอะไร
+//   showLink = admin เท่านั้น (คนอื่นเข้าหน้าสถานะระบบไม่ได้ → บอกให้แจ้งผู้ดูแลแทน)
 export function HealthBanner({ issues, showLink }: { issues: { level: 'warn' | 'bad'; text: string }[]; showLink?: boolean }) {
   if (!issues.length) return null;
   const bad = issues.some((i) => i.level === 'bad');
   return (
     <div className={`health ${bad ? 'bad' : 'warn'}`} role="status">
-      <b>{bad ? '⛔ ข้อมูลอาจไม่ถูกต้อง' : '⚠ ตรวจพบความผิดปกติของข้อมูล'}</b>
+      <b>{bad ? 'ตัวเลขอาจยังไม่อัปเดตล่าสุด' : 'ตรวจพบความผิดปกติของข้อมูล'}</b>
       <ul>{issues.map((i) => <li key={i.text}>{i.text}</li>)}</ul>
-      {showLink && <a href="/dashboard/status">ดูสถานะระบบ →</a>}
+      {showLink ? <a href="/dashboard/status">ดูสถานะระบบ →</a> : <span>ถ้ายังเป็นอยู่นาน แจ้งผู้ดูแลระบบ</span>}
+    </div>
+  );
+}
+
+// ชิปบนหัวเพจที่ทุกหน้าใช้: วันที่ของยอดขาย + "พ.ย. ยังไม่ปิดยอด" (วันที่ 1–5) + เวลารอบอัปเดตล่าสุด
+export function freshChips(latestDate: string, lastRefresh?: string | null): string[] {
+  const chips = [`ยอดขายถึง ${formatDate(latestDate)}`];
+  if (lastRefresh) chips.push(`อัปเดต ${lastRefresh}`);
+  const close = monthCloseNote();
+  if (close) chips.push(close);
+  return chips;
+}
+
+// แถบ "เดือนนี้เพิ่งเริ่ม" — ช่วงที่ Time gone ยังเป็น 0% (วันที่ 1–3) และช่วงที่เลือกเป็นเดือนปัจจุบัน
+//   % ทุกตัวเป็นสีเทาในช่วงนี้ (ดู paceOf) · มีลิงก์ไปดูเดือนที่แล้ว
+export function EarlyMonthNote({ show, toYM, company, path }: { show: boolean; toYM: string; company: string; path: string }) {
+  if (!show) return null;
+  const prev = prevYM(toYM);
+  const q = new URLSearchParams({ from: prev, to: prev, ...(company !== 'all' ? { company } : {}) });
+  return (
+    <div className="early-note" role="status">
+      <span><b>เดือนนี้เพิ่งเริ่ม</b> · Time gone ยังเป็น 0% (เริ่มนับวันทำงานวันที่ 3) สีของ % จึงยังเป็นสีเทา</span>
+      <a href={`${path}?${q}`}>ดู {formatThaiMonth(prev)} →</a>
     </div>
   );
 }
@@ -55,14 +79,15 @@ export function HealthBanner({ issues, showLink }: { issues: { level: 'warn' | '
 export function RangeFilter({ months, fromYM, toYM, company }: { months: string[]; fromYM: string; toYM: string; company: string }) {
   return (
     <div className="filters-wrap">
-      <FilterForm id="filter-form" className="card filters">
+      {/* key ผูกกับค่าใน URL → กด Back / Forward หรือระบบสลับเดือนให้ แล้ว dropdown แสดงค่าตรงกับข้อมูลเสมอ */}
+      <FilterForm key={`${fromYM}|${toYM}|${company}`} id="filter-form" className="card filters">
         <label className="field">
           <span className="field-label">ตั้งแต่เดือน</span>
           <select name="from" defaultValue={fromYM}>
             {months.map((m) => <option key={m} value={m}>{formatThaiMonth(m)}</option>)}
           </select>
         </label>
-        <span className="arrow">→</span>
+        <span className="arrow" aria-hidden="true">–</span>
         <label className="field">
           <span className="field-label">ถึงเดือน</span>
           <select name="to" defaultValue={toYM}>
@@ -76,8 +101,8 @@ export function RangeFilter({ months, fromYM, toYM, company }: { months: string[
             {COMPANY_ORDER.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         </label>
-        <button type="submit" className="btn btn-primary">ค้นหา</button>
-        {months.length > 0 && <span className="filters-hint">มีข้อมูล {formatRange(months[0], months[months.length - 1])}</span>}
+        <button type="submit" className="btn btn-primary">แสดงผล</button>
+        {months.length > 0 && <span className="filters-hint">มียอดขายในระบบ {formatRange(months[0], months[months.length - 1])}</span>}
         <RangePresets formId="filter-form" months={months} fromYM={fromYM} toYM={toYM} />
       </FilterForm>
     </div>

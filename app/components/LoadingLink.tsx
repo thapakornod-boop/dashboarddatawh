@@ -1,13 +1,13 @@
 'use client';
 
-// ลิงก์ที่เปลี่ยนแค่ ?query ในหน้าเดิม (เช่นกดเลือกร้าน) — Next ไม่โชว์ loading.tsx ให้ จึงเปิด loading เองจนหน้าใหม่มาถึง
-// scrollToId: โหลดเสร็จแล้วเลื่อนไปที่ส่วนนั้น (เช่นโปรไฟล์ร้าน)
+// ลิงก์ที่เปลี่ยนแค่ ?query ในหน้าเดิม (เช่นกดเลือกร้าน / เซลล์) — Next ไม่โชว์ loading.tsx ให้ จึงเปิด loading เองจนหน้าใหม่มาถึง
+// scrollToId: โหลดเสร็จแล้วเลื่อนไปที่ส่วนนั้น (เช่นโปรไฟล์ร้าน) · message / sub: ข้อความบนกล่อง loading ของแต่ละหน้า
 import { useEffect, useRef, useTransition, type MouseEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { closeLoading, showLoading } from '@/app/components/Loading';
 
-export default function LoadingLink({ href, className, children, scrollToId }: {
-  href: string; className?: string; children: ReactNode; scrollToId?: string;
+export default function LoadingLink({ href, className, children, scrollToId, message = 'กำลังโหลดข้อมูลร้าน', sub = 'ดึงยอดขายล่าสุด' }: {
+  href: string; className?: string; children: ReactNode; scrollToId?: string; message?: string; sub?: string;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -25,7 +25,7 @@ export default function LoadingLink({ href, className, children, scrollToId }: {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
     e.preventDefault();
     clicked.current = true;
-    showLoading('กำลังโหลดข้อมูลร้าน', 'ดึงยอดขายล่าสุด');
+    showLoading(message, sub);
     startTransition(() => router.push(href, { scroll: false }));
   }
 

@@ -1,17 +1,14 @@
-// Session การเข้าสู่ระบบ: cookie เก็บ "code.หมดอายุ" ที่เซ็นด้วย HMAC (SESSION_SECRET) — ใช้ฝั่ง server เท่านั้น
+// Session การเข้าสู่ระบบ: cookie เก็บ "code.หมดอายุ.ชนิด" ที่เซ็นด้วย HMAC (SESSION_SECRET) — ใช้ฝั่ง server เท่านั้น
+// ตัว token อยู่ที่ lib/sessionToken.ts (proxy.ts ใช้ต่ออายุอัตโนมัติระหว่างใช้งาน)
 // ทุกครั้งที่เปิดหน้า dashboard จะอ่านพนักงานจากฐานข้อมูลใหม่
 // ถ้าถูกลบ / ปิดสิทธิ์ (is_active = false) จะถือว่าออกจากระบบทันที
 import 'server-only';
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { selectTable } from '@/app/lib/api';
+import { readToken, SESSION_COOKIE } from '@/app/lib/sessionToken';
 
-export const SESSION_COOKIE = 'rsm_session';
-// ไม่ติ๊ก "จดจำฉัน" = cookie หายเมื่อปิดเบราว์เซอร์ และหมดอายุใน 8 ชั่วโมง
-export const SESSION_HOURS = 8;
-// ติ๊ก "จดจำฉัน" = อยู่ในระบบต่อได้ 30 วันบนเครื่องนี้
-export const REMEMBER_DAYS = 30;
+export { createToken, REMEMBER_DAYS, SESSION_COOKIE, SESSION_HOURS, sessionCookie } from '@/app/lib/sessionToken';
 
 export type Employee = {
   code: string;
@@ -21,29 +18,9 @@ export type Employee = {
   role: 'employee' | 'admin';
 };
 
-function secret() {
-  const s = process.env.SESSION_SECRET;
-  if (!s) throw new Error('ยังไม่ได้ตั้งค่า SESSION_SECRET ใน .env.local');
-  return s;
-}
-
-const sign = (payload: string) => createHmac('sha256', secret()).update(payload).digest('base64url');
-
-export function createToken(code: string, maxAgeSec: number) {
-  const payload = `${code}.${Math.floor(Date.now() / 1000) + maxAgeSec}`;
-  return `${payload}.${sign(payload)}`;
-}
-
 // คืนรหัสพนักงานถ้า token ถูกต้องและยังไม่หมดอายุ
 export function verifyToken(token: string | undefined): string | null {
-  if (!token) return null;
-  const [code, exp, sig] = token.split('.');
-  if (!code || !exp || !sig) return null;
-  const expected = Buffer.from(sign(`${code}.${exp}`));
-  const got = Buffer.from(sig);
-  if (got.length !== expected.length || !timingSafeEqual(got, expected)) return null;
-  if (Number(exp) < Date.now() / 1000) return null;
-  return code;
+  return readToken(token)?.code ?? null;
 }
 
 // พนักงานที่เข้าสู่ระบบอยู่ (ไม่มีหรือถูกปิดสิทธิ์ = null) — ไม่ดึงเลขบัตรออกมา

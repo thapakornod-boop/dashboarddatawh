@@ -5,7 +5,7 @@
 //   เปิดหน้ามาเป็นเดือนปัจจุบันเสมอ (rangeFromParams) จึงไม่มีปุ่มเดือนปัจจุบัน
 //   มีปุ่มเดือนที่แล้วแทน เพราะยอดเดือนก่อนยังอัปเดตได้จนปิด month end ราววันที่ 4–5
 // กดแล้วตั้งค่า "ตั้งแต่เดือน / ถึงเดือน" ในฟอร์มแล้วค้นหาทันที (ใช้ loading เดียวกับปุ่มค้นหา)
-import { formatRange } from '@/app/lib/period';
+import { formatRange, monthAbbr, openPrevMonth } from '@/app/lib/period';
 
 type Opt = { key: string; label: string; note: string; from: string; to: string };
 
@@ -16,14 +16,16 @@ export function RangePresets({ formId, months, fromYM, toYM }: { formId: string;
   const past = months.filter((m) => m < nowYM);
   const prev = past[past.length - 1];
 
-  const opts: Opt[] = prev ? [{ key: 'prev', label: 'เดือนที่แล้ว', note: 'เดือนที่แล้ว', from: prev, to: prev }] : [];
+  // เดือนที่แล้วยังไม่ปิดยอด (วันที่ 1–5) → บอกไว้ในคำอธิบาย
+  const open = openPrevMonth() === prev;
+  const opts: Opt[] = prev ? [{ key: 'prev', label: 'เดือนที่แล้ว', note: open ? 'เดือนที่แล้ว (ยังไม่ปิดยอด)' : 'เดือนที่แล้ว', from: prev, to: prev }] : [];
   for (const n of [3, 6]) {
     const ms = past.slice(-n);
     if (ms.length) opts.push({ key: `p${n}`, label: `${n} เดือนย้อนหลัง`, note: `${n} เดือน`, from: ms[0], to: ms[ms.length - 1] });
   }
   // ต้นปี: ม.ค. ของปีนี้ ถึงเดือนก่อนเดือนปัจจุบัน (เดือน ม.ค. ยังไม่มีเดือนที่จบ → ไม่แสดง)
   const ytd = past.filter((m) => m.slice(0, 4) === nowYM.slice(0, 4));
-  if (ytd.length) opts.push({ key: 'ytd', label: `ต้นปี ${ytd.length} เดือน`, note: 'ต้นปี', from: ytd[0], to: ytd[ytd.length - 1] });
+  if (ytd.length) opts.push({ key: 'ytd', label: ytd.length > 1 ? `${monthAbbr(ytd[0])}–${monthAbbr(ytd[ytd.length - 1])} (ตั้งแต่ต้นปี)` : `${monthAbbr(ytd[0])} (ตั้งแต่ต้นปี)`, note: 'ตั้งแต่ต้นปี', from: ytd[0], to: ytd[ytd.length - 1] });
 
   if (opts.length === 0) return null;
 

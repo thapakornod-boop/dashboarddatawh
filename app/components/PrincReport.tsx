@@ -4,21 +4,26 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { createPortal } from 'react-dom';
 import { getFontEmbedCSS, toBlob } from 'html-to-image';
 import type { PrincReportRow } from '@/app/lib/princReport';
-import { fmtInt } from '@/app/lib/format';
+import { PACE_LEGEND, fmtInt, paceOf, paceOfIndex, type Pace } from '@/app/lib/format';
 import { rank } from '@/app/components/BranchSales';
+import InfoTip from '@/app/components/InfoTip';
 import { closeLoading, showError, showLoading, showToast } from '@/app/components/Loading';
 import RefreshButton from '@/app/components/RefreshButton';
 
-// ตาราง Princ ต่อสาขา: Target / GIV MTD / BE / % GIV MTD (เทียบ Time gone) / % BE (BE ÷ Target)
-// ส่งออก: รูป (คัดลอก / แชร์ / บันทึก ทีละสาขาหรือทุกสาขา) และไฟล์ Excel (1 ชีตต่อสาขา)
+// ตาราง Princ ต่อสาขา: Target / GIV / BE / % ทำได้ (GIV ÷ Target เทียบ Time gone) / BE ÷ Target
+// ส่งออก: รูป (คัดลอก / แชร์ / บันทึก ทีละสาขาหรือทุกสาขา) และไฟล์ Excel (ทุกสาขาในชีตเดียว)
+// สี 3 ระดับแบบเดียวกับทุกหน้า (เขียว / ส้ม / แดง · เทา = ยังไม่มีตัวเทียบ) ตัดสีจาก % ที่ปัดเป็นจำนวนเต็มแล้ว (ตัวเลขกับสีตรงกัน)
 const ALL = '';
 
 type Agg = { target: number; be: number; giv: number };
 type Shot = { name: string; url: string; file: File };
+// Target ครอบคลุมกี่เดือนของช่วง (เดือนที่ชีตไม่มีแท็บ → GIV นับ แต่ Target ไม่มี → % สูงเกินจริง)
+export type TargetCover = { have: number; total: number; missing: string };
 
 const pctText = (n: number) => `${Math.round(n)}%`;
-const givTone = (pct: number, tg: number) => (pct >= tg ? 'good' : 'bad');
-const beTone = (pct: number) => (Math.round(pct) > 100 ? 'good' : Math.round(pct) < 100 ? 'bad' : '');
+const givTone = (pct: number, tg: number): Pace => paceOf(pct, tg, 0);
+const beTone = (pct: number): Pace => paceOfIndex(pct, 0);
+const BE_LEGEND = 'BE ÷ Target: เขียว = ≥ 100% · ส้ม = 90–99% · แดง = ต่ำกว่า 90%';
 
 function lines(rows: PrincReportRow[], branch: string) {
   const m = new Map<string, Agg>();
@@ -35,26 +40,34 @@ function lines(rows: PrincReportRow[], branch: string) {
   return { list, total };
 }
 
-// showBe = false (เลือกเดือนย้อนหลัง) → ไม่มีคอลัมน์ BE / % BE ทั้งในตาราง รูป และ Excel
-function Cells({ v, tg, showBe }: { v: Agg; tg: number; showBe: boolean }) {
+const coverText = (c: TargetCover | undefined) =>
+  c && c.have > 0 && c.have < c.total
+    ? `Target มีแค่ ${c.have} จาก ${c.total} เดือน (ชีตไม่มี ${c.missing}) แต่ GIV นับครบทุกเดือน — % จึงสูงกว่าความจริง`
+    : '';
+
+// showBe = false (เลือกเดือนย้อนหลัง) → ไม่มีคอลัมน์ BE / BE ÷ Target ทั้งในตาราง รูป และ Excel
+function Cells({ v, tg, showBe, givLabel, partial }: { v: Agg; tg: number; showBe: boolean; givLabel: string; partial: boolean }) {
   const pg = v.target ? (v.giv / v.target) * 100 : null;
   const pb = v.target ? (v.be / v.target) * 100 : null;
   return (
     <>
       <td className="r" data-label="Target">{v.target ? fmtInt(v.target) : '–'}</td>
-      <td className="r" data-label="GIV MTD">{fmtInt(v.giv)}</td>
+      <td className="r" data-label={`GIV ${givLabel}`}>{fmtInt(v.giv)}</td>
       {showBe && <td className="r" data-label="BE">{v.be ? fmtInt(v.be) : '–'}</td>}
-      <td className="r" data-label="% GIV MTD">{pg === null ? '–' : <span className={`pr-pct ${givTone(pg, tg)}`}>{pctText(pg)}</span>}</td>
-      {showBe && <td className="r" data-label="% BE">{pb === null ? '–' : <span className={`pr-pct ${beTone(pb)}`}>{pctText(pb)}</span>}</td>}
+      <td className="r" data-label="% ทำได้ (GIV ÷ Target)">
+        {pg === null ? '–' : <span className={`pr-pct p-${givTone(pg, tg)}`}>{pctText(pg)}{partial && <sup className="pr-warn" aria-label="Target ไม่ครบทุกเดือน">⚠</sup>}</span>}
+      </td>
+      {showBe && <td className="r" data-label="BE ÷ Target">{pb === null ? '–' : <span className={`pr-pct p-${beTone(pb)}`}>{pctText(pb)}</span>}</td>}
     </>
   );
 }
 
 // รูปแบบรูปภาพ (คล้ายตาราง Excel ที่ส่งในไลน์) ความกว้างคงที่ ไม่ขึ้นกับจอ
-function Sheet({ rows, branch, tg, targetLabel, dataLabel, showBe }: {
-  rows: PrincReportRow[]; branch: string; tg: number; targetLabel: string; dataLabel: string; showBe: boolean;
+function Sheet({ rows, branch, tg, targetLabel, givLabel, dataLabel, showBe, cover }: {
+  rows: PrincReportRow[]; branch: string; tg: number; targetLabel: string; givLabel: string; dataLabel: string; showBe: boolean; cover?: TargetCover;
 }) {
   const { list, total } = lines(rows, branch);
+  const warn = coverText(cover);
   const cell = (v: Agg) => {
     const pg = v.target ? (v.giv / v.target) * 100 : null;
     const pb = v.target ? (v.be / v.target) * 100 : null;
@@ -63,26 +76,26 @@ function Sheet({ rows, branch, tg, targetLabel, dataLabel, showBe }: {
         <td>{v.target ? fmtInt(v.target) : '-'}</td>
         <td>{fmtInt(v.giv)}</td>
         {showBe && <td>{v.be ? fmtInt(v.be) : '-'}</td>}
-        <td className={pg === null ? '' : givTone(pg, tg)}>{pg === null ? '-' : pctText(pg)}</td>
-        {showBe && <td className={pb === null ? '' : beTone(pb)}>{pb === null ? '-' : pctText(pb)}</td>}
+        <td className={pg === null ? '' : `p-${givTone(pg, tg)}`}>{pg === null ? '-' : `${pctText(pg)}${warn ? ' ⚠' : ''}`}</td>
+        {showBe && <td className={pb === null ? '' : `p-${beTone(pb)}`}>{pb === null ? '-' : pctText(pb)}</td>}
       </>
     );
   };
   return (
     <div className="xl-sheet">
       <div className="xl-top">
-        <span><b>Branch</b> {branch || '(All)'}</span>
-        <span><b>Timegone</b> {pctText(tg)}</span>
+        <span><b>สาขา</b> {branch || 'ทั้งหมด'}</span>
+        <span><b>Time gone</b> {pctText(tg)}</span>
       </div>
       <table>
         <thead>
           <tr>
             <th className="l">Princ</th>
-            <th>Sum of Target {targetLabel}</th>
-            <th>Sum of ยอดขาย GIV MTD</th>
-            {showBe && <th>Sum of BE</th>}
-            <th>% GIV MTD</th>
-            {showBe && <th>% BE</th>}
+            <th>Target {targetLabel}</th>
+            <th>GIV {givLabel}</th>
+            {showBe && <th>BE</th>}
+            <th>% ทำได้ (GIV ÷ Target)</th>
+            {showBe && <th>BE ÷ Target</th>}
           </tr>
         </thead>
         <tbody>
@@ -91,40 +104,50 @@ function Sheet({ rows, branch, tg, targetLabel, dataLabel, showBe }: {
           ))}
         </tbody>
         <tfoot>
-          <tr><td className="l">Grand Total</td>{cell(total)}</tr>
+          <tr><td className="l">รวมทั้งหมด</td>{cell(total)}</tr>
         </tfoot>
       </table>
       <div className="xl-foot">{dataLabel}</div>
+      <div className="xl-foot">สี % ทำได้: {PACE_LEGEND}{showBe ? ` · ${BE_LEGEND}` : ''}</div>
+      {warn && <div className="xl-foot xl-warn">⚠ {warn}</div>}
     </div>
   );
 }
 
-// ไฟล์ Excel: ชีตเดียว "All" — ตาราง All แล้วตามด้วยตารางทุกสาขาเรียงลงมา สี / รูปแบบเหมือนรูป — โหลด exceljs เฉพาะตอนกด
-async function buildExcel(rows: PrincReportRow[], keys: string[], tg: number, targetLabel: string, dataLabel: string, showBe: boolean) {
+// ไฟล์ Excel: ชีตเดียว "ทุกสาขา" — ตารางรวมแล้วตามด้วยตารางทุกสาขาเรียงลงมา สี / รูปแบบเหมือนรูป — โหลด exceljs เฉพาะตอนกด
+async function buildExcel(rows: PrincReportRow[], keys: string[], tg: number, targetLabel: string, givLabel: string, dataLabel: string, showBe: boolean, cover?: TargetCover) {
   const ExcelJS = await import('exceljs');
   const Workbook = ExcelJS.Workbook ?? ExcelJS.default.Workbook;
   const wb = new Workbook();
   const head = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDDEBF7' } } as const;
-  const good = { fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFC6EFCE' } } as const, font: { color: { argb: 'FF006100' } } };
-  const bad = { fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFC7CE' } } as const, font: { color: { argb: 'FF9C0006' } } };
+  const fill = (argb: string) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } } as const);
+  const TONE: Record<Pace, { fill: ReturnType<typeof fill>; font: { color: { argb: string } } } | null> = {
+    ok: { fill: fill('FFC6EFCE'), font: { color: { argb: 'FF006100' } } },
+    warn: { fill: fill('FFFFEB9C'), font: { color: { argb: 'FF9C5700' } } },
+    bad: { fill: fill('FFFFC7CE'), font: { color: { argb: 'FF9C0006' } } },
+    none: null,
+  };
   const border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } } as const;
+  const warn = coverText(cover);
 
-  const ws = wb.addWorksheet('All');
+  const ws = wb.addWorksheet('ทุกสาขา');
   ws.columns = showBe
-    ? [{ width: 14 }, { width: 22 }, { width: 22 }, { width: 18 }, { width: 13 }, { width: 11 }]
-    : [{ width: 14 }, { width: 22 }, { width: 22 }, { width: 13 }];
+    ? [{ width: 14 }, { width: 22 }, { width: 22 }, { width: 18 }, { width: 15 }, { width: 13 }]
+    : [{ width: 14 }, { width: 22 }, { width: 22 }, { width: 15 }];
   ws.addRow([dataLabel]);
+  ws.addRow([`สี % ทำได้: ${PACE_LEGEND}${showBe ? ` · ${BE_LEGEND}` : ''}`]);
+  if (warn) ws.addRow([`⚠ ${warn}`]).getCell(1).font = { bold: true, color: { argb: 'FF9C5700' } };
 
   for (const b of keys) {
     ws.addRow([]);
     ws.addRow([]);
-    const top = ws.addRow(['Branch', b || '(All)', '', 'Timegone', tg / 100]);
+    const top = ws.addRow(['สาขา', b || 'ทั้งหมด', '', 'Time gone', tg / 100]);
     top.getCell(5).numFmt = '0%';
     [1, 2, 4, 5].forEach((i) => { top.getCell(i).fill = head; top.getCell(i).font = { bold: true }; });
     ws.addRow([]);
     const h = ws.addRow(showBe
-      ? ['Princ', `Sum of Target ${targetLabel}`, 'Sum of ยอดขาย GIV MTD', 'Sum of BE', '% GIV MTD', '% BE']
-      : ['Princ', `Sum of Target ${targetLabel}`, 'Sum of ยอดขาย GIV MTD', '% GIV MTD']);
+      ? ['Princ', `Target ${targetLabel}`, `GIV ${givLabel}`, 'BE', '% ทำได้ (GIV ÷ Target)', 'BE ÷ Target']
+      : ['Princ', `Target ${targetLabel}`, `GIV ${givLabel}`, '% ทำได้ (GIV ÷ Target)']);
     h.eachCell((c) => { c.fill = head; c.font = { bold: true }; c.border = border; c.alignment = { wrapText: true, vertical: 'bottom', horizontal: 'center' }; });
 
     const { list, total } = lines(rows, b);
@@ -139,8 +162,8 @@ async function buildExcel(rows: PrincReportRow[], keys: string[], tg: number, ta
         if (i >= pctFrom) { c.numFmt = '0%'; c.alignment = { horizontal: 'right' }; }
         if (isTotal) { c.fill = head; c.font = { bold: true }; }
       });
-      const tone = (cell: number, t: string) => {
-        const style = t === 'good' ? good : t === 'bad' ? bad : null;
+      const tone = (cell: number, t: Pace) => {
+        const style = TONE[t];
         if (!style) return;
         ws.getCell(r.number, cell).fill = style.fill;
         ws.getCell(r.number, cell).font = { ...style.font, bold: isTotal };
@@ -149,7 +172,7 @@ async function buildExcel(rows: PrincReportRow[], keys: string[], tg: number, ta
       if (showBe && pb !== null) tone(6, beTone(pb * 100));
     };
     for (const [p, v] of list) put(p, v);
-    put('Grand Total', total, true);
+    put('รวมทั้งหมด', total, true);
   }
   const buf = await wb.xlsx.writeBuffer();
   return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -169,8 +192,11 @@ function download(blob: Blob, name: string) {
 const isTouch = () => window.matchMedia('(pointer: coarse)').matches;
 const noSubscribe = () => () => {};
 
-export default function PrincReport({ rows, timeGonePct, targetLabel, dataLabel, fileTag, showBe = true }: {
-  rows: PrincReportRow[]; timeGonePct: number; targetLabel: string; dataLabel: string; fileTag: string; showBe?: boolean;
+export default function PrincReport({ rows, timeGonePct, targetLabel, givLabel, dataLabel, fileTag, showBe = true, cover }: {
+  rows: PrincReportRow[]; timeGonePct: number; targetLabel: string;
+  givLabel: string; // ช่วงของ GIV เช่น "1–2 ธ.ค. 2026" / "ทั้งเดือน พ.ย. 2026"
+  dataLabel: string; fileTag: string; showBe?: boolean;
+  cover?: TargetCover; // Target ครอบคลุมกี่เดือน (ไม่ครบ → เตือนข้าง %)
 }) {
   const [branch, setBranch] = useState(ALL);
   const [busy, setBusy] = useState(false);
@@ -184,7 +210,8 @@ export default function PrincReport({ rows, timeGonePct, targetLabel, dataLabel,
   const { list, total } = useMemo(() => lines(rows, branch), [rows, branch]);
   const tg = timeGonePct;
   const keys = [ALL, ...branches];
-  const fileName = (b: string) => `GIV-${b || 'All'}-${fileTag}.png`;
+  const fileName = (b: string) => `GIV-${b || 'ทุกสาขา'}-${fileTag}.png`;
+  const warn = coverText(cover);
 
   // ปิดหน้าต่างรูป → คืนหน่วยความจำของรูป
   useEffect(() => () => shots?.forEach((s) => URL.revokeObjectURL(s.url)), [shots]);
@@ -235,7 +262,7 @@ export default function PrincReport({ rows, timeGonePct, targetLabel, dataLabel,
   };
 
   const excel = () => run('กำลังทำไฟล์ Excel', async () => {
-    download(await buildExcel(rows, keys, tg, targetLabel, dataLabel, showBe), `GIV-Princ-${fileTag}.xlsx`);
+    download(await buildExcel(rows, keys, tg, targetLabel, givLabel, dataLabel, showBe, cover), `GIV-Princ-ทุกสาขา-${fileTag}.xlsx`);
     showToast('ดาวน์โหลดไฟล์ Excel แล้ว');
   });
 
@@ -266,17 +293,26 @@ export default function PrincReport({ rows, timeGonePct, targetLabel, dataLabel,
     <section className="card">
       <header className="card-head">
         <div>
-          <h3 className="card-title">{showBe ? 'GIV MTD เทียบ Target / BE ราย Princ' : 'GIV เทียบ Target ราย Princ'}</h3>
-          <p className="card-sub">{showBe ? 'Target / BE' : 'Target'} จาก Google Sheet · GIV จาก vw_lg014 · % GIV MTD เขียว = ถึง Time gone {pctText(tg)}{showBe ? ' · % BE = BE ÷ Target' : ' · เดือนย้อนหลังไม่แสดง BE'}</p>
+          <h3 className="card-title">
+            {showBe ? 'GIV เทียบ Target / BE ราย Princ' : 'GIV เทียบ Target ราย Princ'}
+            <InfoTip title="ตารางนี้คิดอย่างไร">
+              <span><b>Target{showBe ? ' / BE' : ''}</b> ผลรวมในชีต BEST ตาม Princ และสาขา ทุกเดือนในช่วง</span>
+              <span><b>GIV</b> จากบิลในระบบ {givLabel} · สาขา: SDO = สาขาที่ออกบิล · PDC / DC = สาขาของเซลล์ตามชีต · Princ ของ PDC / DC ดูจากหัวรหัสสินค้า</span>
+              <span>ต่างจากตารางทีมด้านล่างได้ เพราะตารางทีมใช้ยอดที่ฝ่ายขายใส่ในชีต ณ เวลาที่ชีตอัปเดต และมีเฉพาะรหัสที่อยู่ในชีต</span>
+            </InfoTip>
+          </h3>
+          <p className="card-sub">{showBe ? 'Target / BE' : 'Target'} จากชีต BEST · GIV จากบิลในระบบ {givLabel} · Time gone {pctText(tg)}{showBe ? '' : ' · เดือนย้อนหลังไม่แสดง BE'}</p>
+          <p className="card-sub">สี % ทำได้: {PACE_LEGEND}</p>
+          {warn && <p className="cover-warn" role="status">⚠ {warn}</p>}
         </div>
-        <RefreshButton />
+        <RefreshButton label="↻ ดึงข้อมูลล่าสุด (ชีต + ระบบ)" />
       </header>
 
       <div className="team-filters">
         <label className="field">
           <span className="field-label">สาขา</span>
           <select value={branch} onChange={(e) => setBranch(e.target.value)}>
-            <option value={ALL}>ทั้งหมด (All)</option>
+            <option value={ALL}>ทั้งหมด</option>
             {branches.map((b) => <option key={b} value={b}>{b}</option>)}
           </select>
         </label>
@@ -287,7 +323,7 @@ export default function PrincReport({ rows, timeGonePct, targetLabel, dataLabel,
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14" />
             </svg>
-            ดาวน์โหลด Excel
+            ดาวน์โหลด Excel (ทุกสาขา)
           </button>
         </div>
       </div>
@@ -299,20 +335,27 @@ export default function PrincReport({ rows, timeGonePct, targetLabel, dataLabel,
           <thead>
             <tr>
               <th>Princ</th>
-              <th className="r">Target {targetLabel}</th>
-              <th className="r">GIV MTD</th>
-              {showBe && <th className="r">BE</th>}
-              <th className="r">% GIV MTD</th>
-              {showBe && <th className="r">% BE</th>}
+              <th className="r">Target {targetLabel}<InfoTip title="Target" align="end">ผลรวมคอลัมน์ Target ในชีต BEST ของ Princ และสาขานี้ ทุกเดือนในช่วงที่ชีตมี</InfoTip></th>
+              <th className="r">GIV {givLabel}<InfoTip title="GIV" align="end">ยอดขายก่อนหักส่วนลด จากบิลในระบบ ตั้งแต่วันที่ 1 ของเดือนแรกถึงวันล่าสุดที่มีข้อมูล (ไม่เกินสิ้นเดือนสุดท้าย)</InfoTip></th>
+              {showBe && <th className="r">BE<InfoTip title="BE" align="end">ยอดที่ทีมขายคาดว่าจะปิดเดือนได้ (Best Estimate) จากชีต BEST · แสดงเฉพาะเดือนปัจจุบัน</InfoTip></th>}
+              <th className="r">
+                % ทำได้ (GIV ÷ Target){warn && <span className="pr-warn" aria-hidden="true"> ⚠</span>}
+                <InfoTip title="% ทำได้ (GIV ÷ Target)" align="end">
+                  <span>GIV ÷ Target × 100 ปัดเป็นจำนวนเต็ม · สีดูจากตัวเลขที่ปัดแล้ว</span>
+                  <span>{PACE_LEGEND}</span>
+                  {warn && <span><b>⚠ {warn}</b></span>}
+                </InfoTip>
+              </th>
+              {showBe && <th className="r">BE ÷ Target<InfoTip title="BE ÷ Target" align="end">BE ÷ Target × 100 = ทีมขายคาดว่าจะปิดเดือนได้กี่ % ของเป้า · {BE_LEGEND}</InfoTip></th>}
             </tr>
           </thead>
           <tbody>
             {list.map(([p, v]) => (
-              <tr key={p}><td className="strong">{p}</td><Cells v={v} tg={tg} showBe={showBe} /></tr>
+              <tr key={p}><td className="strong">{p}</td><Cells v={v} tg={tg} showBe={showBe} givLabel={givLabel} partial={!!warn} /></tr>
             ))}
           </tbody>
           <tfoot>
-            <tr><td className="strong">Grand Total</td><Cells v={total} tg={tg} showBe={showBe} /></tr>
+            <tr><td className="strong">รวมทั้งหมด</td><Cells v={total} tg={tg} showBe={showBe} givLabel={givLabel} partial={!!warn} /></tr>
           </tfoot>
         </table>
       )}
@@ -362,7 +405,7 @@ export default function PrincReport({ rows, timeGonePct, targetLabel, dataLabel,
       <div className="xl-offscreen" aria-hidden="true">
         {keys.map((b) => (
           <div key={b || 'all'} ref={(el) => { if (el) sheets.current.set(b, el); else sheets.current.delete(b); }}>
-            <Sheet rows={rows} branch={b} tg={tg} targetLabel={targetLabel} dataLabel={dataLabel} showBe={showBe} />
+            <Sheet rows={rows} branch={b} tg={tg} targetLabel={targetLabel} givLabel={givLabel} dataLabel={dataLabel} showBe={showBe} cover={cover} />
           </div>
         ))}
       </div>

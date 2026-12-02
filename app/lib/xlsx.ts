@@ -218,6 +218,8 @@ export function downloadBuffer(buf: ArrayBuffer, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
-// วันเวลาที่ export (เวลาไทย) ไว้ใส่ในหัวไฟล์
-export const exportedAt = () =>
-  new Intl.DateTimeFormat('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'medium', timeStyle: 'short' }).format(new Date());
+// วันเวลาที่ export (เวลาไทย) ไว้ใส่ในหัวไฟล์ — "2/12/2026 10:47 น." ปี ค.ศ. แบบเดียวกับวันที่อื่นในไฟล์ / หน้าเว็บ
+export const exportedAt = (d: Date = new Date()) => {
+  const t = new Date(d.getTime() + 7 * 3600_000).toISOString();
+  return `${Number(t.slice(8, 10))}/${Number(t.slice(5, 7))}/${t.slice(0, 4)} ${t.slice(11, 16)} น.`;
+};

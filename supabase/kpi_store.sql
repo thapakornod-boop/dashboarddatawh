@@ -1,6 +1,13 @@
+-- ⛔ ห้ามรันซ้ำทั้งไฟล์ — kpi_refresh ถูกแทนที่ด้วย supabase/match_backend.sql
+--    นิยามปัจจุบันของ kpi_refresh (เติมตาราง sales_store_daily: นับคูปอง + ตัดเอกสารใน doc_exclude) อยู่ใน match_backend.sql
+--    ที่ยังเป็นนิยามปัจจุบันในไฟล์นี้: ตาราง sales_store_daily, dashboard_kpi, kpi_backfill_step
+--    ถ้ารันไฟล์นี้ซ้ำ kpi_refresh จะกลับเป็นรุ่นเก่า (ของแถม / คูปอง / doc_exclude ผิด) และเริ่มคำนวณย้อนหลังใหม่ทั้งหมด
+--    → หน้ารายร้าน / ร้านค้าของเซลล์เครดิต / Active Stores จะไม่ตรงกับหน้าภาพรวม
+--    ต้องแก้ dashboard_kpi → คัดลอกเฉพาะฟังก์ชันนั้นไปรัน
+-- (ข้อความด้านล่างคือคำอธิบายเดิมของไฟล์ เก็บไว้ดูประวัติ)
 -- RSM Sales Dashboard — ตารางสรุประดับร้านค้า สำหรับ Scorecard
 -- (Active Stores / วันทำงานจริงจากวันที่ Invoice / Line ที่ยอด > 1 บาท)
--- รันทั้งไฟล์ใน Supabase › SQL Editor ครั้งเดียว (รันซ้ำได้)
+-- รันทั้งไฟล์ใน Supabase › SQL Editor ครั้งเดียว (ห้ามรันซ้ำ — ดูหัวไฟล์)
 -- ไม่แก้ตาราง / ฟังก์ชันเดิมของ dashboard (sales_summary_daily, dashboard_refresh ฯลฯ)
 
 -- 1) ตารางสรุป: 1 แถว = บริษัท × วัน × เซลล์ × ร้านค้า --------------------------

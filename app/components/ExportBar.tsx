@@ -1,8 +1,9 @@
 'use client';
 
-// แถบปุ่ม Export Excel 2 แบบ
-//   ตาม filter = ข้อมูลที่เห็นอยู่ตอนนี้ (รวมตัวกรองในตาราง) — ทำไฟล์ในเครื่อง
-//   ภาพรวม     = ทุกข้อมูลของช่วงเดือน / บริษัทที่เลือก (ไม่สนตัวกรองในตาราง) — ทำไฟล์ที่ server
+// แถบปุ่ม Export Excel 2 แบบ (ชื่อปุ่มกำหนดได้ต่อหน้า เช่น "ไฟล์ร้านนี้" / "ไฟล์ทุกร้าน")
+//   ปุ่มแรก  = ข้อมูลที่เห็นอยู่ตอนนี้ (รวมตัวกรองในตาราง) — ทำไฟล์ในเครื่อง
+//   ปุ่มสอง  = ทุกข้อมูลของช่วงเดือน / บริษัทที่เลือก (ไม่สนตัวกรองในตาราง) — ทำไฟล์ที่ server
+//   overviewBlocked = เหตุผลที่กดปุ่มสองไม่ได้ (เช่นเลือกเกิน 12 เดือน) → ปิดปุ่มและบอกเหตุผล
 import { useState } from 'react';
 import { closeLoading, showError, showLoading, showToast } from '@/app/components/Loading';
 import { buildWorkbook, downloadBuffer, type XSheet } from '@/app/lib/xlsx';
@@ -15,9 +16,13 @@ function IconSheet() {
   );
 }
 
-export default function ExportBar({ filterSheets, filterName, filterHint, overviewHref, overviewHint, disabled }: {
+export default function ExportBar({
+  filterSheets, filterName, filterHint, overviewHref, overviewHint, disabled,
+  filterLabel = 'ตาม filter', overviewLabel = 'ภาพรวม', overviewBlocked,
+}: {
   filterSheets: () => XSheet[]; filterName: string; filterHint: string;
   overviewHref: string; overviewHint: string; disabled?: boolean;
+  filterLabel?: string; overviewLabel?: string; overviewBlocked?: string | null;
 }) {
   const [busy, setBusy] = useState(false);
 
@@ -48,9 +53,12 @@ export default function ExportBar({ filterSheets, filterName, filterHint, overvi
   return (
     <div className="export-bar">
       <span className="export-title"><IconSheet /> Export Excel</span>
-      <button type="button" className="btn btn-primary" onClick={byFilter} disabled={busy || disabled} title={filterHint}>ตาม filter</button>
-      <button type="button" className="clear-btn" onClick={overview} disabled={busy} title={overviewHint}>ภาพรวม</button>
-      <span className="export-hint"><b>ตาม filter</b> = {filterHint} · <b>ภาพรวม</b> = {overviewHint}</span>
+      <button type="button" className="btn btn-primary" onClick={byFilter} disabled={busy || disabled} title={filterHint}>{filterLabel}</button>
+      <button type="button" className="clear-btn" onClick={overview} disabled={busy || !!overviewBlocked} title={overviewBlocked || overviewHint}>{overviewLabel}</button>
+      <span className="export-hint">
+        <b>{filterLabel}</b> = {filterHint} · <b>{overviewLabel}</b> = {overviewHint}
+        {overviewBlocked && <span className="export-blocked"> · {overviewBlocked}</span>}
+      </span>
     </div>
   );
 }

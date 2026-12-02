@@ -43,32 +43,6 @@ function readSavedCode() {
   }
 }
 
-// ริบบิ้นโค้งลอยตกแต่ง background (SVG เส้นหนา ปลายมน ไล่สี)
-function Squiggle({ className, d, gradientId, colors }: {
-  className?: string
-  d: string
-  gradientId: string
-  colors: [string, string]
-}) {
-  return (
-    <svg className={className} viewBox="0 0 200 200" fill="none">
-      <defs>
-        <linearGradient id={gradientId} x1="0" y1="0" x2="200" y2="200">
-          <stop offset="0%" stopColor={colors[0]} />
-          <stop offset="100%" stopColor={colors[1]} />
-        </linearGradient>
-      </defs>
-      <path
-        d={d}
-        stroke={`url(#${gradientId})`}
-        strokeWidth="22"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
-}
-
 export default function LoginPage() {
   const router = useRouter()
   // รหัสพนักงานที่เคยจดจำไว้ในเครื่องนี้ (ฝั่ง server = ว่าง) ใช้เป็นค่าเริ่มต้นจนกว่าจะพิมพ์เอง
@@ -172,22 +146,22 @@ export default function LoginPage() {
 
           <div className="relative z-10">
             <p className="text-white/70 text-xs tracking-wide uppercase mb-1">
-              R8M Group
+              RSM Group
             </p>
             <h1 className="text-white text-2xl md:text-3xl font-semibold leading-snug">
               ยินดีต้อนรับ
               <br className="hidden md:block" /> กลับเข้าระบบ
             </h1>
             <p className="hidden md:block text-white/70 text-sm mt-4 max-w-[220px] leading-relaxed">
-              ตรวจสอบข้อมูล datawh ได้อย่างรวดเร็วและง่ายดาย เพียงกรอกข้อมูลพนักงานของคุณ
+              ดูยอดขาย เป้า และการเข้าพบร้านของทีมขายได้ในที่เดียว เพียงกรอกข้อมูลพนักงานของคุณ
             </p>
           </div>
 
           <div className="relative z-10 hidden md:flex items-center gap-3">
             <div className="w-11 h-11 rounded-full bg-white flex items-center justify-center overflow-hidden shrink-0">
-              <Image src="/logo.png" alt="R8M Group" width={32} height={32} />
+              <Image src="/logo.png" alt="RSM Group" width={32} height={32} />
             </div>
-            <p className="text-white/60 text-xs">Rsm Group</p>
+            <p className="text-white/60 text-xs">RSM Group Sales Dashboard</p>
           </div>
 
           {/* ขอบคลื่นคั่นระหว่าง 2 ฝั่ง (desktop) */}
@@ -282,7 +256,8 @@ export default function LoginPage() {
                     aria-pressed={showIdCard}
                     title={showIdCard ? 'ซ่อน' : 'แสดง'}
                     className="absolute inset-y-0 right-0 w-12 flex items-center justify-center rounded-r-xl
-                               text-gray-400 hover:text-[#2563EB] focus:outline-none focus-visible:text-[#2563EB] transition"
+                               text-gray-400 hover:text-[#2563EB] focus:outline-none focus-visible:text-[#2563EB]
+                               focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#3B9EE8]/60 transition"
                   >
                     {showIdCard ? (
                       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -305,7 +280,8 @@ export default function LoginPage() {
                   type="checkbox"
                   checked={remember}
                   onChange={(e) => setRemember(e.target.checked)}
-                  className="w-4 h-4 rounded accent-[#2563EB]"
+                  className="w-4 h-4 rounded accent-[#2563EB] focus:outline-none
+                             focus-visible:ring-2 focus-visible:ring-[#3B9EE8]/60 focus-visible:ring-offset-2"
                 />
                 บันทึกรหัสผ่าน
               </label>
@@ -321,6 +297,7 @@ export default function LoginPage() {
                 disabled={loading}
                 className="w-full py-3 rounded-xl bg-[#3B9EE8] hover:bg-[#2b8fd8]
                            text-white font-semibold text-sm transition
+                           focus:outline-none focus-visible:ring-4 focus-visible:ring-[#3B9EE8]/40 focus-visible:ring-offset-2
                            disabled:opacity-60 disabled:cursor-not-allowed mt-2"
               >
                 {loading ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}
@@ -328,7 +305,7 @@ export default function LoginPage() {
             </form>
 
             <p className="text-center text-xs text-gray-300 mt-8">
-              © 2026 R8M Group. All rights reserved.
+              © 2026 RSM Group. All rights reserved.
             </p>
           </div>
         </div>

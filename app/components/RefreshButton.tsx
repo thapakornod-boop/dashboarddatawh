@@ -11,9 +11,10 @@ export default function RefreshButton({ className = 'clear-btn', label = '↻ �
     showLoading('กำลังรีเฟรชข้อมูล', 'อ่าน Google Sheet และยอดขายล่าสุด');
     startTransition(async () => {
       try {
-        await refreshData();
+        const r = await refreshData();
         closeLoading();
-        showToast('อัปเดตข้อมูลล่าสุดแล้ว');
+        if (r.ok) showToast(r.message);
+        else showError('รีเฟรชไม่สำเร็จ', r.message);
       } catch (err) {
         closeLoading();
         showError('รีเฟรชไม่สำเร็จ', err instanceof Error ? err.message : String(err));

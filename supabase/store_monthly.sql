@@ -1,6 +1,12 @@
+-- ⛔ ห้ามรันซ้ำ — ถูกแทนที่ด้วย match_backend.sql
+--    ไฟล์นี้เป็นรุ่นแรกของ store_monthly (ยังนับคูปอง = 0 และไม่ตัดเอกสารในตาราง doc_exclude)
+--    นิยามปัจจุบันของ store_monthly อยู่ใน supabase/match_backend.sql
+--    ถ้ารันไฟล์นี้ซ้ำ หน้ายอดขายรายร้านจะกลับไปนับเอกสารที่ถูกตัดออกแล้ว และยอดจะไม่ตรงกับหน้าภาพรวม
+--    ต้องแก้ store_monthly → แก้ใน match_backend.sql แล้วรันเฉพาะส่วน store_monthly จากไฟล์นั้น
+-- (ข้อความด้านล่างคือคำอธิบายเดิมของไฟล์ เก็บไว้ดูประวัติ)
 -- RSM Sales Dashboard — หน้ายอดขายรายร้าน: ยอดรายเดือน (กราฟแนวโน้ม) + วันที่ซื้อล่าสุด
 -- กฎ GIV / series / ของแถม / ไม่นับ GSM เหมือน store_sales (princ_store.sql)
--- รันทั้งไฟล์ใน Supabase › SQL Editor (รันซ้ำได้ · ไม่กี่วินาที)
+-- รันทั้งไฟล์ใน Supabase › SQL Editor (ห้ามรันซ้ำ — ดูหัวไฟล์)
 
 drop function if exists public.store_monthly(text[], date, date);
 create or replace function public.store_monthly(p_keys text[], p_from date, p_to date)
