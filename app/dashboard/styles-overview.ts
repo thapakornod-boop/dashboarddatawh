@@ -110,6 +110,13 @@ export const OVERVIEW_CSS = `
         .bd-amt b { font-size: 17px; font-weight: 700; color: #0F2A6B; white-space: nowrap; }
         .bd-amt > span + span b { font-weight: 600; color: var(--text-2); }
         .bd-foot { margin: 6px 6px 0; font-size: 12.5px; color: var(--text-2); }
+        /* หัวบริษัทค้างด้านบนตอนเลื่อน: จอใหญ่ค้างกับหน้า · จอ ≤ 900px ตารางเลื่อนในกรอบของตัวเอง (หัว + คอลัมน์ซ้ายค้าง) */
+        .bd thead th { position: sticky; top: 0; z-index: 3; box-shadow: 0 -6px 0 var(--surface), 0 6px 10px -8px rgba(15,27,51,.25); }
+        @media (min-width: 901px) { .bd-wrap { overflow: visible; } }
+        @media (max-width: 900px) {
+          .bd-wrap { max-height: calc(100dvh - 140px); overflow: auto; overscroll-behavior: contain; }
+          .bd-wrap .bd thead th.bd-corner { left: 0; z-index: 4; }
+        }
         @media (max-width: 640px) {
           .bd { min-width: 680px; border-spacing: 4px; }
           .bd thead th { font-size: 16px; }
