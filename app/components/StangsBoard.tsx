@@ -232,7 +232,7 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
         name: 'สรุปรายสาขา', title: 'สรุปรายบริษัท × สาขา', info,
         cols: [
           { header: 'บริษัท', width: 9 }, { header: 'สาขา', width: 8 }, { header: 'เซลล์', width: 8, fmt: 'int' },
-          { header: 'ร้านตามแผน (ช่วงที่เลือก)', width: 12, fmt: 'int' }, { header: 'ไปถึงร้าน', width: 10, fmt: 'int' }, { header: 'เข้าเยี่ยมสำเร็จ', width: 10, fmt: 'int' },
+          { header: 'ร้านตามแผน (ช่วงที่เลือก)', width: 12, fmt: 'int' }, { header: 'ไปถึงร้าน', width: 10, fmt: 'int', note: X_NOTE.visits }, { header: 'เข้าเยี่ยมสำเร็จ', width: 10, fmt: 'int', note: X_NOTE.visitOk },
           { header: 'Plan Compliance %', width: 12, fmt: 'pct' }, { header: 'Missed', width: 9, fmt: 'int' }, { header: ADHOC_LABEL, width: 10, fmt: 'int' },
           { header: 'Active Store (รวมร้านของแต่ละเซลล์)', width: 13, fmt: 'int' },
           { header: 'บิล', width: 9, fmt: 'int' }, { header: 'GIV', width: 14, fmt: 'int', bar: true }, { header: 'NIV', width: 14, fmt: 'int' },
@@ -258,8 +258,8 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
           { header: 'Avg Start', width: 9 }, { header: 'Avg Finish', width: 9 }, { header: 'Avg Work Hours', width: 10 }, { header: 'Avg Store Hours', width: 10 },
           { header: 'ไปถึงร้าน / วัน', width: 9, fmt: 'dec1' },
           { header: 'ร้านตามแผน (ช่วงที่เลือก)', width: 12, fmt: 'int' }, { header: `แผนเทียบมาตรฐาน (${PLAN_RULE.perTrip}/ทริป ±${PLAN_RULE.tolerance * 100}%)`, width: 18 },
-          { header: 'ไปถึงร้าน', width: 10, fmt: 'int' }, { header: 'เข้าเยี่ยมสำเร็จ', width: 10, fmt: 'int' },
-          { header: `เยี่ยมตามแผน (ถึง ${dShort(doneTo)})`, width: 11, fmt: 'int' }, { header: 'Plan Compliance %', width: 11, fmt: 'pct' }, { header: 'Missed Visits', width: 10, fmt: 'int' },
+          { header: 'ไปถึงร้าน', width: 10, fmt: 'int', note: X_NOTE.visits }, { header: 'เข้าเยี่ยมสำเร็จ', width: 10, fmt: 'int', note: X_NOTE.visitOk },
+          { header: `เยี่ยมตามแผน (ถึง ${dShort(doneTo)})`, width: 11, fmt: 'int', note: X_NOTE.planVisited }, { header: 'Plan Compliance %', width: 11, fmt: 'pct' }, { header: 'Missed Visits', width: 10, fmt: 'int' },
           { header: 'สลับวัน', width: 8, fmt: 'int' }, { header: 'ไม่อยู่ในแผน', width: 9, fmt: 'int' }, { header: ADHOC_LABEL, width: 10, fmt: 'int' },
           { header: 'Active Store (ร้านที่ซื้อ)', width: 11, fmt: 'int' }, { header: 'ร้านซื้อ / วัน', width: 10, fmt: 'dec1' }, { header: 'Total Bills', width: 10, fmt: 'int' },
           { header: 'Total Sales (GIV)', width: 14, fmt: 'int', bar: true }, { header: 'NIV', width: 14, fmt: 'int' },
@@ -287,8 +287,8 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
         cols: [
           { header: 'บริษัท', width: 8 }, { header: 'สาขา', width: 7 }, { header: 'Princ', width: 8 }, { header: 'เซลล์', width: 10 }, { header: 'ชื่อเซลล์', width: 22 },
           { header: 'วันที่', width: 13 }, { header: 'เข้าร้านแรก', width: 10 }, { header: 'ออกร้านสุดท้าย', width: 11 }, { header: 'ชม.ทำงาน', width: 9 }, { header: 'เวลาในร้าน', width: 9 },
-          { header: 'แผน', width: 7, fmt: 'int' }, { header: 'ไปถึงร้าน', width: 9, fmt: 'int' }, { header: 'เข้าเยี่ยมสำเร็จ', width: 9, fmt: 'int' },
-          { header: 'ตามแผน', width: 8, fmt: 'int' }, { header: 'สลับวัน', width: 7, fmt: 'int' }, { header: 'ไม่อยู่ในแผน', width: 9, fmt: 'int' }, { header: ADHOC_LABEL, width: 10, fmt: 'int' },
+          { header: 'แผน', width: 7, fmt: 'int' }, { header: 'ไปถึงร้าน', width: 9, fmt: 'int', note: X_NOTE.visits }, { header: 'เข้าเยี่ยมสำเร็จ', width: 9, fmt: 'int', note: X_NOTE.visitOk },
+          { header: 'ตามแผน', width: 8, fmt: 'int', note: X_NOTE.planVisited }, { header: 'สลับวัน', width: 7, fmt: 'int' }, { header: 'ไม่อยู่ในแผน', width: 9, fmt: 'int' }, { header: ADHOC_LABEL, width: 10, fmt: 'int' },
           { header: issueOf('shortVisits').label, width: 10, fmt: 'int' }, { header: issueOf('farCheckin').label, width: 10, fmt: 'int' },
           { header: 'บิล', width: 7, fmt: 'int' }, { header: 'ร้านที่ซื้อ', width: 9, fmt: 'int' }, { header: 'GIV', width: 12, fmt: 'int', bar: true }, { header: 'ปัญหาของวัน', width: 30 },
         ],
@@ -839,10 +839,23 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
   );
 }
 
+// คำอธิบายบนหัวคอลัมน์ในไฟล์ Excel (วางเมาส์ที่หัวคอลัมน์)
+const X_NOTE = {
+  visits: `ไปถึงร้าน = จำนวนครั้งที่เช็คอินร้านในแอป STANGS ทุกครั้ง ทุกสถานะ (${VISIT_OK_STATUS} / ร้านปิด / เจ้าของไม่สะดวก ฯลฯ) รวมร้านนอกแผน
+ร้านเดียวเช็คอิน 2 ครั้ง นับ 2`,
+  visitOk: `เข้าเยี่ยมสำเร็จ = เฉพาะเช็คอินที่สถานะ "${VISIT_OK_STATUS}"
+ไปถึงร้าน − เข้าเยี่ยมสำเร็จ = ไปถึงแต่ไม่ได้เยี่ยม (เช่น ร้านปิด / เจ้าของไม่สะดวก)`,
+  planVisited: `เยี่ยมตามแผน = ร้านในแผนของวันนั้น ที่เซลล์ไปเช็คอินในวันเดียวกัน (ทุกสถานะ) นับถึงวันที่จบแล้วล่าสุด
+ไม่รวมสลับวัน / ร้านไม่อยู่ในแผน · อาจมากกว่าเข้าเยี่ยมสำเร็จได้
+Plan Compliance % = เยี่ยมตามแผน ÷ แผนถึงวันที่จบแล้ว`,
+};
+
 const NOTES = [
   'เข้าพบ (วัน) = วันที่มีการเช็คอิน · แผนถึงวันล่าสุด (วัน) = วันที่มีแผนของเซลล์คนนั้นถึงวันที่มีข้อมูลล่าสุด (ไม่นับวันที่ยังไม่ถึง) · Avg Start / Finish = เข้าร้านแรก / ออกร้านสุดท้ายเฉลี่ยต่อวัน (วันที่จบแล้ว)',
   'Avg Work Hours = ร้านแรก → ร้านสุดท้าย · Avg Store Hours = เวลาในร้านรวมต่อวัน',
-  'ไปถึงร้าน = เช็คอินทุกครั้งทุกสถานะ · เข้าเยี่ยมสำเร็จ = สถานะ "เยี่ยม"',
+  `ไปถึงร้าน = จำนวนครั้งที่เช็คอินร้านในแอป STANGS ทุกสถานะ (${VISIT_OK_STATUS} / ร้านปิด / เจ้าของไม่สะดวก ฯลฯ) รวมร้านนอกแผน · ร้านเดียวเช็คอิน 2 ครั้งนับ 2`,
+  `เข้าเยี่ยมสำเร็จ = เฉพาะเช็คอินที่สถานะ "${VISIT_OK_STATUS}" · ไปถึงร้าน − เข้าเยี่ยมสำเร็จ = ไปถึงแต่ไม่ได้เยี่ยม (ดูสาเหตุในชีต Summary)`,
+  'เยี่ยมตามแผน = ร้านในแผนของวันนั้นที่ไปเช็คอินในวันเดียวกัน (ทุกสถานะ) นับถึงวันที่จบแล้วล่าสุด · ไม่รวมสลับวัน / ไม่อยู่ในแผน · จึงอาจมากกว่าเข้าเยี่ยมสำเร็จได้ และใช้คิด Plan Compliance %',
   'Plan Compliance % = ร้านในแผนที่ไปจริงในวันเดียวกัน ÷ แผนถึงวันที่จบแล้วล่าสุด · Missed Visits = แผนถึงวันที่จบแล้วล่าสุด − ร้านในแผนที่ไปจริง · วันนี้ยังไม่จบไม่นับ',
   'GIV / NIV หักใบลดหนี้แล้ว รวมวันที่ร้านมีแต่ใบลดหนี้ (ตรงกับหน้าอื่น) · Active Store รวม = รวมร้านของแต่ละเซลล์',
   `เกณฑ์: เริ่มงานสาย > ${hhmm(RULES.lateStart)} · เลิกงานก่อนเวลา < ${hhmm(RULES.earlyFinish)} · ชม.ทำงานน้อย < ${RULES.shortHours / 60} ชม. · เยี่ยมสั้น < ${RULES.shortVisit} นาที · เช็คอินไกลร้าน = ห่างพิกัดร้าน > ${RULES.farCheckinM} ม. (Diff m)`,

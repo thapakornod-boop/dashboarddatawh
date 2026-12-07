@@ -10,6 +10,7 @@ export type XCol = {
   fmt?: 'int' | 'dec1' | 'pct' | 'text' | 'date';
   bar?: boolean; // แถบข้อมูลในช่อง (ยอดขาย)
   color?: string; // สีตัวอักษรทั้งคอลัมน์ (เช่น บริษัท)
+  note?: string; // คำอธิบายบนหัวคอลัมน์ (Excel comment)
 };
 export type XSheet = {
   name: string;
@@ -120,6 +121,7 @@ function addSheet(wb: Workbook, sh: XSheet) {
     cell.fill = solid(BRAND);
     cell.border = { ...box, bottom: { style: 'medium', color: { argb: BRAND_DARK } } };
     cell.alignment = { horizontal: !c.fmt || c.fmt === 'text' ? 'left' : 'center', vertical: 'middle', wrapText: true };
+    if (c.note) cell.note = c.note; // วางเมาส์บนหัวคอลัมน์ (มุมแดง) → เห็นวิธีนับ
   });
   ws.getRow(r).height = 32;
 
