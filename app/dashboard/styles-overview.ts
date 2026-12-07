@@ -104,15 +104,22 @@ export const OVERVIEW_CSS = `
         .bd-count .bd-num { font-size: 24px; color: var(--text); }
         .bd-cell small { display: block; margin-top: 4px; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
         .bd-cell .scc-bar { display: block; margin: 8px 4px 2px; }
+        .bd-amt { display: block; margin-top: 8px; }
+        .bd-amt > span { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 1px 4px; }
+        .bd-amt i { font-style: normal; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+        .bd-amt b { font-size: 17px; font-weight: 700; color: #0F2A6B; white-space: nowrap; }
+        .bd-amt > span + span b { font-weight: 600; color: var(--text-2); }
         .bd-foot { margin: 6px 6px 0; font-size: 12.5px; color: var(--text-2); }
         @media (max-width: 640px) {
-          .bd { min-width: 560px; border-spacing: 4px; }
+          .bd { min-width: 680px; border-spacing: 4px; }
           .bd thead th { font-size: 16px; }
           .bd thead th.bd-corner, .bd tbody th { position: sticky; left: 0; z-index: 1; background: var(--surface); }
           .bd tbody th { font-size: 13.5px; }
           .bd-num { font-size: 22px; } .bd-main .bd-num { font-size: 26px; } .bd-count .bd-num { font-size: 19px; }
           .bd-cell { padding: 10px 4px; }
           .bd-cell small { white-space: normal; font-size: 11.5px; line-height: 1.35; }
+          .bd-amt > span { flex-direction: column; align-items: center; gap: 0; }
+          .bd-amt b { font-size: 13.5px; }
         }
 
         /* ── Scorecard ตารางละเอียด: 7 ข้อในตารางเดียว (หัวข้อ = กลุ่มแถว · คอลัมน์ = บริษัท) ── */

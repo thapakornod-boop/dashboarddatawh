@@ -6,7 +6,7 @@
 import { useState, type ReactNode } from 'react';
 import type { Scorecard as ScorecardData, CompanyScore } from '@/app/lib/scorecard';
 import type { TimeGone } from '@/app/lib/workdays';
-import { COMPANY_COLORS, fmtInt, fmtShort, fmtYoY, paceFillOf, paceOf, paceOfIndex, paceText, type Pace } from '@/app/lib/format';
+import { COMPANY_COLORS, fmtInt, fmtYoY, paceFillOf, paceOf, paceOfIndex, paceText, type Pace } from '@/app/lib/format';
 import { SELLER_TYPE_LABEL, type SellerType } from '@/app/lib/sellerType';
 import { TIP } from '@/app/lib/overviewTips';
 import InfoTip from '@/app/components/InfoTip';
@@ -22,7 +22,6 @@ const fmt1 = (n: number | null) => (n == null ? '–' : n.toLocaleString('th-TH'
 const div = (a: number | undefined | null, b: number | undefined | null) => (a != null && b ? a / b : null);
 const num = (n: number | null | undefined) => (n == null ? '–' : fmtInt(n));
 const pctOf = (a: number | null | undefined, b: number | null | undefined) => (a != null && b ? (a / b) * 100 : null);
-const short = (n: number | null | undefined) => (n == null ? '–' : fmtShort(n));
 const CHIP: Record<Pace, string> = { ok: 'up', warn: 'mid', bad: 'down', none: 'none' };
 
 // % เทียบตัวที่เป็น "ทั้งเดือน" → สีเทียบ Time gone (3 ระดับ + เทา)
@@ -99,7 +98,7 @@ export default function Scorecard({
         <div>
           <h3 className="card-title">Scorecard รายบริษัท · {monthLabel}</h3>
           <p className="card-sub">
-            คิดเฉพาะเดือนสุดท้ายของช่วงที่เลือก · Time gone {tg.pct.toFixed(1)}% ({tg.elapsed} จาก {tg.total} วันทำงาน) · ตัวเลขเล็ก = ยอดจริง (ปีนี้ / ตัวเทียบ) · แตะ ⓘ เพื่อดูวิธีคิด
+            คิดเฉพาะเดือนสุดท้ายของช่วงที่เลือก · Time gone {tg.pct.toFixed(1)}% ({tg.elapsed} จาก {tg.total} วันทำงาน) · แตะ ⓘ เพื่อดูวิธีคิด
           </p>
         </div>
         <div className="scc-toggles">
@@ -128,13 +127,13 @@ export default function Scorecard({
         const vals = cardKeys.map((co) => ({ co, v: card(co) }));
         type V = ReturnType<typeof card>;
         // แถว = ตัวชี้วัด · คอลัมน์ = บริษัท · ตัวเลขใหญ่ + พื้นสีตามผล อ่านได้จากไกล
-        const rows: { label: string; sub: string; tip: string; kind: 'tg' | 'yoy'; pair: (v: V, co: string | null) => [number | null, number | null] | null; bar?: boolean }[] = [
-          { label: 'ยอดขายเทียบ Target', sub: 'GIV ÷ เป้าทั้งเดือน', tip: TIP.vsTarget, kind: 'tg', pair: (v) => [v.giv, v.target || null], bar: true },
-          { label: 'เทียบปีก่อน (ทั้งเดือน)', sub: `${M} ÷ ปีก่อนเต็มเดือน`, tip: TIP.base, kind: 'tg', pair: (v) => [v.cur, v.base] },
-          { label: 'โต / ลด เทียบปีก่อน', sub: `สะสม ${labels.cy} ช่วงเดียวกัน`, tip: `${TIP.yoySame} · ${TIP.cy}`, kind: 'yoy', pair: (v) => [v.cyCur, v.cyPrev] },
-          ...(companies.includes('SDO') ? [{ label: 'โต / ลด ปีงบ P&G', sub: `SDO เท่านั้น · ${labels.fy}`, tip: `${TIP.yoySame} · ${TIP.fy}`, kind: 'yoy' as const, pair: (v: V, co: string | null) => (co === 'SDO' ? [v.fyCur, v.fyPrev] as [number | null, number | null] : null) }] : []),
-          { label: 'เทียบเฉลี่ย 3 เดือนก่อน', sub: labels.p3, tip: TIP.avgP, kind: 'tg', pair: (v) => [v.cur, v.p3] },
-          { label: 'เทียบเฉลี่ย 6 เดือนก่อน', sub: labels.p6, tip: TIP.avgP, kind: 'tg', pair: (v) => [v.cur, v.p6] },
+        const rows: { label: string; sub: string; tip: string; kind: 'tg' | 'yoy'; pair: (v: V, co: string | null) => [number | null, number | null] | null; base: string; bar?: boolean }[] = [
+          { label: 'ยอดขายเทียบ Target', sub: 'GIV ÷ เป้าทั้งเดือน', tip: TIP.vsTarget, kind: 'tg', pair: (v) => [v.giv, v.target || null], base: 'Target', bar: true },
+          { label: 'เทียบปีก่อน (ทั้งเดือน)', sub: `${M} ÷ ปีก่อนเต็มเดือน`, tip: TIP.base, kind: 'tg', pair: (v) => [v.cur, v.base], base: 'ปีก่อน' },
+          { label: 'โต / ลด เทียบปีก่อน', sub: `สะสม ${labels.cy} ช่วงเดียวกัน`, tip: `${TIP.yoySame} · ${TIP.cy}`, kind: 'yoy', pair: (v) => [v.cyCur, v.cyPrev], base: 'ปีก่อน' },
+          ...(companies.includes('SDO') ? [{ label: 'โต / ลด ปีงบ P&G', sub: `SDO เท่านั้น · ${labels.fy}`, tip: `${TIP.yoySame} · ${TIP.fy}`, kind: 'yoy' as const, base: 'ปีก่อน', pair: (v: V, co: string | null) => (co === 'SDO' ? [v.fyCur, v.fyPrev] as [number | null, number | null] : null) }] : []),
+          { label: 'เทียบเฉลี่ย 3 เดือนก่อน', sub: labels.p3, tip: TIP.avgP, kind: 'tg', pair: (v) => [v.cur, v.p3], base: 'เฉลี่ย 3 ด.' },
+          { label: 'เทียบเฉลี่ย 6 เดือนก่อน', sub: labels.p6, tip: TIP.avgP, kind: 'tg', pair: (v) => [v.cur, v.p6], base: 'เฉลี่ย 6 ด.' },
         ];
         return (
           <div className="bd-wrap">
@@ -173,7 +172,10 @@ export default function Scorecard({
                               {tg.pct > 0 && <span className="scc-tg" style={{ left: `${Math.min(tg.pct, 100)}%` }} />}
                             </span>
                           )}
-                          <small>{short(cur)} / {short(base)}</small>
+                          <span className="bd-amt">
+                            <span><i>{r.bar ? 'GIV' : 'ปีนี้'}</i><b style={{ color: paceText(pace) }}>{fmtInt(cur)}</b></span>
+                            <span><i>{r.base}</i><b>{fmtInt(base)}</b></span>
+                          </span>
                         </td>
                       );
                     })}
@@ -201,7 +203,7 @@ export default function Scorecard({
                 </tr>
               </tbody>
             </table>
-            <p className="bd-foot">ตัวเลขเล็กใต้ % = ยอดจริง (ปีนี้ / ตัวเทียบ) · ขีดดำบนแถบ = Time gone · ประสิทธิภาพการขายแยกประเภทเซลล์ ดูได้ที่ &quot;ตารางละเอียด&quot;</p>
+            <p className="bd-foot">ตัวเลขใต้ % = ยอดขายจริงเต็มจำนวน (บาท) · บรรทัดบนสี = ปีนี้ · บรรทัดล่าง = ตัวเทียบ · ขีดดำบนแถบ = Time gone · ประสิทธิภาพการขายแยกประเภทเซลล์ ดูได้ที่ &quot;ตารางละเอียด&quot;</p>
           </div>
         );
       })()}
