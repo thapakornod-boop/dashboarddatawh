@@ -110,6 +110,20 @@ export const OVERVIEW_CSS = `
         .bd-amt b { font-size: 17px; font-weight: 700; color: #0F2A6B; white-space: nowrap; }
         .bd-amt > span + span b { font-weight: 600; color: var(--text-2); }
         .bd-foot { margin: 6px 6px 0; font-size: 12.5px; color: var(--text-2); }
+        /* ── Scorecard มุมมอง "รายสาขา": ตารางแบบ Excel ต่อบริษัท ── */
+        .br-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); gap: 16px; align-items: start; }
+        .br-grid > .bd-foot { grid-column: 1 / -1; }
+        .br-wrap { border: 1px solid var(--border); border-top: 5px solid var(--primary); border-radius: 10px; overflow-x: auto; }
+        .br { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+        .br th, .br td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; font-size: 16px; color: var(--text); }
+        .br thead th { font-size: 14px; font-weight: 700; color: var(--text-2); background: var(--alt); }
+        .br thead th.br-co { text-align: left; font-size: 16px; color: var(--text); }
+        .br tbody th { text-align: left; font-weight: 700; }
+        .br td b { font-weight: 700; color: #0F2A6B; }
+        .br-idx { font-weight: 700; font-size: 17px; text-align: center !important; }
+        .br td.br-idx.ok { background: #D9F7BE; } .br td.br-idx.warn { background: #FFF1B8; } .br td.br-idx.bad { background: #FFD6D6; }
+        .br tr.br-total th, .br tr.br-total td { font-weight: 700; background: #F6F9FF; border-bottom: 0; border-top: 2px solid var(--text-2); }
+        @media (max-width: 640px) { .br th, .br td { padding: 8px; font-size: 13.5px; } .br-idx { font-size: 14.5px; } }
         /* หัวบริษัทค้างด้านบนตอนเลื่อน: จอใหญ่ค้างกับหน้า · จอ ≤ 900px ตารางเลื่อนในกรอบของตัวเอง (หัว + คอลัมน์ซ้ายค้าง) */
         .bd thead th { position: sticky; top: 0; z-index: 3; box-shadow: 0 -6px 0 var(--surface), 0 6px 10px -8px rgba(15,27,51,.25); }
         @media (min-width: 901px) { .bd-wrap { overflow: visible; } }

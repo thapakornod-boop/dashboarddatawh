@@ -16,7 +16,7 @@ import { getTargets, preloadTargets, TargetRow } from '@/app/lib/targets';
 import { timeGone, TimeGone } from '@/app/lib/workdays';
 import { lastYear, loadScorecard, Scorecard, MAX_RANGE_MONTHS } from '@/app/lib/scorecard';
 import { BranchSales, type BranchTarget } from '@/app/components/BranchSales';
-import ScorecardView, { type TypeStat } from '@/app/components/Scorecard';
+import ScorecardView, { type ScBranch, type TypeStat } from '@/app/components/Scorecard';
 import { SELLER_TYPES, sellerTypeOf, type SellerType } from '@/app/lib/sellerType';
 import {
   COMPANY_COLORS, PACE_LEGEND, fmtInt, fmtNum, fmtPct, paceColor, pctOf,
@@ -387,6 +387,9 @@ export default async function SalesOverviewPage({
   const prevFullByYM = new Map<string, LG014SellerRow[]>();
   // สัดส่วนยอดขาย: ยอดราย สาขา × เซลล์ × Princ (Princ แยกตามรหัสสินค้า) ไว้เจาะดูว่าสาขา / เซลล์ไหนขายดี
   let princDetail: BranchPrincRow[] | null = null;
+  // Scorecard มุมมองรายสาขา: สะสมต้นปีปฏิทิน → ปลายช่วง เทียบช่วงเดียวกันปีก่อน
+  let ytdBranchCur: BranchPrincRow[] | null = null;
+  let ytdBranchPrev: BranchPrincRow[] | null = null;
 
   try {
     preloadTargets();
@@ -424,7 +427,8 @@ export default async function SalesOverviewPage({
     const latestYM = latestDate.slice(0, 7);
     baseSplit = rangeMonths.includes(latestYM);
 
-    const [cur, prev, targets, sc, bp, bpPrev, health, fullPrev, skpi, bpPrevFull, refreshAt] = await Promise.all([
+    const ytdRange = { from: `${toYM.slice(0, 4)}-01-01`, to: rangeEnd };
+    const [cur, prev, targets, sc, bp, bpPrev, health, fullPrev, skpi, bpPrevFull, refreshAt, ytdCur, ytdPrev] = await Promise.all([
       Promise.all(fetchMonths.map((m) => getLG014Summary(monthToRange(m)))),
       Promise.all(fetchMonths.map((m) => getLG014Summary(prevRange(m)))),
       getTargets(targetsFrom, toYM).catch((err: unknown) => {
@@ -449,7 +453,11 @@ export default async function SalesOverviewPage({
       baseSplit ? getBranchPrinc(baseFullRange.from, baseFullRange.to).catch(() => null) : Promise.resolve(undefined),
       // เวลารอบอัปเดตยอดขายล่าสุด (ชิปบนหัวเพจ)
       getLastRefresh(),
+      getBranchPrinc(ytdRange.from, ytdRange.to).catch(() => null),
+      getBranchPrinc(lastYear(ytdRange).from, lastYear(ytdRange).to).catch(() => null),
     ]);
+    ytdBranchCur = ytdCur;
+    ytdBranchPrev = ytdPrev;
     princDetail = bp;
     princDetailPrev = bpPrev;
     princDetailPrevFull = bpPrevFull === undefined ? bpPrev : bpPrevFull;
@@ -593,6 +601,19 @@ export default async function SalesOverviewPage({
   // ปีก่อนจัดสาขาด้วยโครงสร้างปัจจุบันเหมือนกัน → เทียบสาขาเดียวกันได้ตรง
   const princDetailPrevRows = toSheetBranch(princDetailPrev) ?? [];
   const princDetailBaseRows = toSheetBranch(princDetailPrevFull) ?? [];
+  // Scorecard รายสาขา: บริษัท × สาขา (ปีก่อนจัดสาขาด้วยโครงสร้างปัจจุบันเหมือนกัน)
+  const scBranches: ScBranch[] | null = ytdBranchCur && ytdBranchPrev ? (() => {
+    const m = new Map<string, ScBranch>();
+    const at = (co: string, br: string) => {
+      const k = `${co}|${br}`;
+      let x = m.get(k);
+      if (!x) m.set(k, (x = { company: co, branch: br, cur: { giv: 0, niv: 0 }, prev: { giv: 0, niv: 0 } }));
+      return x;
+    };
+    for (const r of toSheetBranch(ytdBranchCur) ?? []) { const x = at(r.company, r.branch).cur; x.giv += r.giv; x.niv += r.niv; }
+    for (const r of toSheetBranch(ytdBranchPrev) ?? []) { const x = at(r.company, r.branch).prev; x.giv += r.giv; x.niv += r.niv; }
+    return [...m.values()];
+  })() : null;
   // ปีก่อนทั้งเดือน รายบริษัท (การ์ดรายบริษัท / สัดส่วนยอดขาย)
   const baseFullRows = pick(prevFullByYM, rangeMonths);
   const baseFullOf = (co: string) => sumGIVNIV(baseFullRows.filter((r) => normalizeCompany(r.Company) === co));
@@ -928,6 +949,7 @@ export default async function SalesOverviewPage({
                         labels={scLabels}
                         typeStats={typeStats}
                         baseFull={scBase}
+                        branches={scBranches}
                         maxRangeMonths={MAX_RANGE_MONTHS}
                         notes={scNotes}
                         isAdmin={isAdmin}

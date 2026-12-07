@@ -7,6 +7,7 @@ import { useState, type ReactNode } from 'react';
 import type { Scorecard as ScorecardData, CompanyScore } from '@/app/lib/scorecard';
 import type { TimeGone } from '@/app/lib/workdays';
 import { COMPANY_COLORS, fmtInt, fmtYoY, paceFillOf, paceOf, paceOfIndex, paceText, type Pace } from '@/app/lib/format';
+import { rank as branchRank } from '@/app/lib/branchOrder';
 import { SELLER_TYPE_LABEL, type SellerType } from '@/app/lib/sellerType';
 import { TIP } from '@/app/lib/overviewTips';
 import InfoTip from '@/app/components/InfoTip';
@@ -15,8 +16,9 @@ import { SECTION_FAIL_TEXT } from '@/app/components/SectionBoundary';
 
 export type TypeStat = { type: SellerType; sellers: number; sellerDays: number; bills: number; lines: number; giv: number; niv: number };
 type Metric = 'giv' | 'niv';
-type View = 'board' | 'tables';
-const VIEWS: [View, string][] = [['board', 'ภาพรวม'], ['tables', 'ตารางละเอียด']];
+export type ScBranch = { company: string; branch: string; cur: { giv: number; niv: number }; prev: { giv: number; niv: number } };
+type View = 'board' | 'branch' | 'tables';
+const VIEWS: [View, string][] = [['board', 'ภาพรวม'], ['branch', 'รายสาขา'], ['tables', 'ตารางละเอียด']];
 
 const fmt1 = (n: number | null) => (n == null ? '–' : n.toLocaleString('th-TH', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
 const div = (a: number | undefined | null, b: number | undefined | null) => (a != null && b ? a / b : null);
@@ -45,8 +47,9 @@ function YoYChip({ cur, base, sub = true }: { cur: number | null | undefined; ba
 }
 
 export default function Scorecard({
-  sc, companies, targets, tg, monthLabel, rangeLabel, labels, typeStats, maxRangeMonths, baseFull = {}, notes = [], isAdmin = false,
+  sc, companies, targets, tg, monthLabel, rangeLabel, labels, typeStats, maxRangeMonths, baseFull = {}, branches = null, notes = [], isAdmin = false,
 }: {
+  branches?: ScBranch[] | null;
   baseFull?: Record<string, { giv: number; niv: number }>;
   sc: ScorecardData; companies: string[]; targets: Record<string, { target: number; be: number }>;
   tg: TimeGone; monthLabel: string; rangeLabel: string;
@@ -204,6 +207,60 @@ export default function Scorecard({
               </tbody>
             </table>
             <p className="bd-foot">ตัวเลขใต้ % = ยอดขายจริงเต็มจำนวน (บาท) · บรรทัดบนสี = ปีนี้ · บรรทัดล่าง = ตัวเทียบ · ขีดดำบนแถบ = Time gone · ประสิทธิภาพการขายแยกประเภทเซลล์ ดูได้ที่ &quot;ตารางละเอียด&quot;</p>
+          </div>
+        );
+      })()}
+
+      {view === 'branch' && (() => {
+        // แบบตาราง Excel ของฝ่ายขาย: สาขา | ปีก่อน | ปีนี้ | Index | เฉลี่ยต่อเดือน · สะสมต้นปี → ปลายช่วง เทียบช่วงเดียวกันปีก่อน
+        if (!branches) return <p className="note ov-note">{SECTION_FAIL_TEXT}</p>;
+        const y = sc.ranges.cy.from.slice(0, 4);
+        const nMonths = Number(sc.ranges.month.from.slice(5, 7));
+        const partial = sc.ranges.month.to.slice(0, 7) === sc.ranges.month.from.slice(0, 7); // เดือนปลายทางยังไม่จบ
+        const line = (key: string, name: string, cur: number, prev: number, total = false) => {
+          const idx = prev ? (cur / prev) * 100 : null;
+          const pace = idx == null ? 'none' : paceOfIndex(idx);
+          return (
+            <tr key={key} className={total ? 'br-total' : ''}>
+              <th scope="row">{name}</th>
+              <td>{fmtInt(prev)}</td>
+              <td><b>{fmtInt(cur)}</b></td>
+              <td className={`br-idx ${pace}`} style={{ color: paceText(pace) }}>{idx == null ? '–' : idx.toFixed(1)}</td>
+              <td>{fmtInt(cur / nMonths)}</td>
+            </tr>
+          );
+        };
+        return (
+          <div className="br-grid">
+            {companies.map((co) => {
+              const rows = branches.filter((b) => b.company === co && (Math.abs(b.cur[metric]) >= 1 || Math.abs(b.prev[metric]) >= 1))
+                .sort((a, b) => branchRank(a.branch) - branchRank(b.branch) || a.branch.localeCompare(b.branch));
+              const tc = rows.reduce((t, r) => t + r.cur[metric], 0);
+              const tp = rows.reduce((t, r) => t + r.prev[metric], 0);
+              return (
+                <div key={co} className="br-wrap" style={{ borderTopColor: COMPANY_COLORS[co] }}>
+                  <table className="br">
+                    <thead>
+                      <tr>
+                        <th scope="col" className="br-co">{co} {M}</th>
+                        <th scope="col">CY{Number(y) - 1}</th>
+                        <th scope="col">CYTD{y}</th>
+                        <th scope="col">Index</th>
+                        <th scope="col">เฉลี่ย / เดือน</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((r) => line(r.branch, r.branch, r.cur[metric], r.prev[metric]))}
+                      {line('total', 'Group', tc, tp, true)}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })}
+            <p className="bd-foot">
+              สะสม {labels.cy} เทียบช่วงเดียวกันปีก่อน (CY{Number(y) - 1} = ปีก่อนช่วงเดียวกัน ไม่ใช่ทั้งปี) · Index = ปีนี้ ÷ ปีก่อน × 100 (เขียว ≥ 100 · ส้ม ต่ำกว่าไม่เกิน 10 · แดง ต่ำกว่านั้น)
+              · เฉลี่ย / เดือน = ปีนี้ ÷ {nMonths} เดือน{partial ? ' (รวมเดือนล่าสุดที่ยังไม่จบ)' : ''} · สาขา PDC / DC ตามสาขาของเซลล์ในชีต
+            </p>
           </div>
         );
       })()}
