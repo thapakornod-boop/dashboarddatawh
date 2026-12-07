@@ -217,12 +217,12 @@ export default function Scorecard({
         const y = sc.ranges.cy.from.slice(0, 4);
         const nMonths = Number(sc.ranges.month.from.slice(5, 7));
         const partial = sc.ranges.month.to.slice(0, 7) === sc.ranges.month.from.slice(0, 7); // เดือนปลายทางยังไม่จบ
-        const line = (key: string, name: string, cur: number, prev: number, total = false) => {
+        const line = (key: string, name: string, cur: number, prev: number, kind: '' | 'br-total' | 'br-grand' = '', color?: string) => {
           const idx = prev ? (cur / prev) * 100 : null;
           const pace = idx == null ? 'none' : paceOfIndex(idx);
           return (
-            <tr key={key} className={total ? 'br-total' : ''}>
-              <th scope="row">{name}</th>
+            <tr key={key} className={kind}>
+              <th scope="row" style={color ? { boxShadow: `inset 4px 0 0 ${color}` } : undefined}>{name}</th>
               <td>{fmtInt(prev)}</td>
               <td><b>{fmtInt(cur)}</b></td>
               <td className={`br-idx ${pace}`} style={{ color: paceText(pace) }}>{idx == null ? '–' : idx.toFixed(1)}</td>
@@ -230,33 +230,37 @@ export default function Scorecard({
             </tr>
           );
         };
+        const groups = companies.map((co) => {
+          const rows = branches.filter((b) => b.company === co && (Math.abs(b.cur[metric]) >= 1 || Math.abs(b.prev[metric]) >= 1))
+            .sort((a, b) => branchRank(a.branch) - branchRank(b.branch) || a.branch.localeCompare(b.branch));
+          return { co, rows, cur: rows.reduce((t, r) => t + r.cur[metric], 0), prev: rows.reduce((t, r) => t + r.prev[metric], 0) };
+        });
+        // ตารางเดียว หัวคอลัมน์ชุดเดียว · แต่ละบริษัทเป็นช่วง (หัวบริษัท → สาขา → Group) · ท้ายสุดรวมทุกบริษัท
         return (
-          <div className="br-grid">
-            {companies.map((co) => {
-              const rows = branches.filter((b) => b.company === co && (Math.abs(b.cur[metric]) >= 1 || Math.abs(b.prev[metric]) >= 1))
-                .sort((a, b) => branchRank(a.branch) - branchRank(b.branch) || a.branch.localeCompare(b.branch));
-              const tc = rows.reduce((t, r) => t + r.cur[metric], 0);
-              const tp = rows.reduce((t, r) => t + r.prev[metric], 0);
-              return (
-                <div key={co} className="br-wrap" style={{ borderTopColor: COMPANY_COLORS[co] }}>
-                  <table className="br">
-                    <thead>
-                      <tr>
-                        <th scope="col" className="br-co">{co} {M}</th>
-                        <th scope="col">CY{Number(y) - 1}</th>
-                        <th scope="col">CYTD{y}</th>
-                        <th scope="col">Index</th>
-                        <th scope="col">เฉลี่ย / เดือน</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((r) => line(r.branch, r.branch, r.cur[metric], r.prev[metric]))}
-                      {line('total', 'Group', tc, tp, true)}
-                    </tbody>
-                  </table>
-                </div>
-              );
-            })}
+          <div className="br-wrap">
+            <table className="br">
+              <thead>
+                <tr>
+                  <th scope="col" className="br-co">สาขา · {M}</th>
+                  <th scope="col">CY{Number(y) - 1}</th>
+                  <th scope="col">CYTD{y}</th>
+                  <th scope="col">Index</th>
+                  <th scope="col">เฉลี่ย / เดือน</th>
+                </tr>
+              </thead>
+              {groups.map((g) => (
+                <tbody key={g.co}>
+                  <tr className="br-head"><th colSpan={5} style={{ color: COMPANY_COLORS[g.co], boxShadow: `inset 4px 0 0 ${COMPANY_COLORS[g.co]}` }}>{g.co}</th></tr>
+                  {g.rows.map((r) => line(r.branch, r.branch, r.cur[metric], r.prev[metric], '', COMPANY_COLORS[g.co]))}
+                  {line('total', `Group ${g.co}`, g.cur, g.prev, 'br-total', COMPANY_COLORS[g.co])}
+                </tbody>
+              ))}
+              {groups.length > 1 && (
+                <tbody>
+                  {line('grand', 'รวมทั้งหมด', groups.reduce((t, g) => t + g.cur, 0), groups.reduce((t, g) => t + g.prev, 0), 'br-grand')}
+                </tbody>
+              )}
+            </table>
             <p className="bd-foot">
               สะสม {labels.cy} เทียบช่วงเดียวกันปีก่อน (CY{Number(y) - 1} = ปีก่อนช่วงเดียวกัน ไม่ใช่ทั้งปี) · Index = ปีนี้ ÷ ปีก่อน × 100 (เขียว ≥ 100 · ส้ม ต่ำกว่าไม่เกิน 10 · แดง ต่ำกว่านั้น)
               · เฉลี่ย / เดือน = ปีนี้ ÷ {nMonths} เดือน{partial ? ' (รวมเดือนล่าสุดที่ยังไม่จบ)' : ''} · สาขา PDC / DC ตามสาขาของเซลล์ในชีต
