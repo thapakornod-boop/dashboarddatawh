@@ -213,7 +213,7 @@ export const DASHBOARD_CSS = `
         .stg-warn { display: block; margin-bottom: 6px; padding: 8px 12px; border-radius: 8px; background: #FFF7E6; color: #AD4E00; font-weight: 600; }
         .stg-band-note { margin: 0; padding: 10px 16px; font-size: 12.5px; color: var(--text-2); line-height: 1.6; border-top: 1px solid var(--border); }
         .stg-table { font-size: 14px; table-layout: fixed; width: 100%; }
-        .stg-table th:nth-child(1) { width: 36px; } .stg-table th:nth-child(2) { width: 14%; } .stg-table th:nth-child(3) { width: 17%; }
+        .stg-table th:nth-child(1) { width: 48px; } .stg-table th:nth-child(2) { width: 14%; } .stg-table th:nth-child(3) { width: 17%; }
         .stg-table th:nth-child(4) { width: 17%; } .stg-table th:nth-child(5) { width: 18%; } .stg-table th:nth-child(7) { width: 116px; }
         /* ป้าย : ตัวเลข เรียงตรงกันทุกแถว */
         .stg-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 10px; margin: 0; font-size: 13px; line-height: 1.45; }
@@ -249,6 +249,8 @@ export const DASHBOARD_CSS = `
         .stg-facts b { font-size: 15px; font-variant-numeric: tabular-nums; }
         .stg-chips.stg-chips-row { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: 14px; }
         .stg-table td { vertical-align: top; overflow-wrap: anywhere; }
+        /* ลำดับ: เลข 2–3 หลักต้องอยู่บรรทัดเดียว ไม่ตัดเป็น 1 / 0 */
+        .stg-table td.stg-rank { overflow-wrap: normal; word-break: keep-all; white-space: nowrap; font-variant-numeric: tabular-nums; padding-left: 4px; padding-right: 4px; }
         .stg-row { cursor: pointer; }
         .stg-row:hover td { background: #F6F9FF; }
         .stg-row.on td { background: #EAF1FF; }
