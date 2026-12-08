@@ -7,7 +7,7 @@ export type XCell = string | number | null;
 export type XCol = {
   header: string;
   width?: number;
-  fmt?: 'int' | 'dec1' | 'pct' | 'text' | 'date';
+  fmt?: 'int' | 'dec1' | 'dec2' | 'pct' | 'text' | 'date';
   bar?: boolean; // แถบข้อมูลในช่อง (ยอดขาย)
   color?: string; // สีตัวอักษรทั้งคอลัมน์ (เช่น บริษัท)
   note?: string; // คำอธิบายบนหัวคอลัมน์ (Excel comment)
@@ -39,7 +39,7 @@ const CO_ARGB: Record<string, string> = { SDO: 'FF0891B2', PDC: 'FFDB2777', DC: 
 const solid = (argb: string): Fill => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
 const thin = { style: 'thin' as const, color: { argb: LINE } };
 const box: Partial<Borders> = { top: thin, left: thin, bottom: thin, right: thin };
-const FMT: Record<string, string> = { int: '#,##0', dec1: '#,##0.0', pct: '0.0%', date: 'dd/mm/yyyy' };
+const FMT: Record<string, string> = { int: '#,##0', dec1: '#,##0.0', dec2: '#,##0.00', pct: '0.0%', date: 'dd/mm/yyyy' };
 
 function colLetter(n: number) {
   let s = '';

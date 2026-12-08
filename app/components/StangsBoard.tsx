@@ -15,7 +15,8 @@ import { formatThaiMonth } from '@/app/lib/period';
 import InfoTip from '@/app/components/InfoTip';
 import StangsShot from '@/app/components/StangsShot';
 import StangsSyncButton from '@/app/components/StangsSyncButton';
-import { buildWorkbook, downloadBuffer, exportedAt, type XCell, type XSheet } from '@/app/lib/xlsx';
+import { buildWorkbook, downloadBuffer, exportedAt } from '@/app/lib/xlsx';
+import { stangsSheets } from '@/app/lib/stangsExport';
 import { closeLoading, showError, showLoading, showToast } from '@/app/components/Loading';
 import type { DayStore } from '@/app/dashboard/stangs/day/route';
 
@@ -167,199 +168,29 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
   const actionText = (r: SellerRow) => (r.workDays === 0 ? 'ไม่มีข้อมูลเข้าพบ — ตรวจสอบการใช้แอป STANGS'
     : r.problems.length ? r.problems.slice(0, 2).map((p) => NEXT_ACTION[p.key]).join(' · ') : 'รักษามาตรฐาน');
 
-  // ── Excel: scope 'filter' = เซลล์ตามตัวกรองที่เลือก · 'all' = ทุกเซลล์ในช่วงวันที่ (ไม่สนตัวกรองอื่น) ──
+  // ── Excel: scope 'filter' = เซลล์ตามตัวกรองที่เลือก · 'all' = ทุกเซลล์ในช่วงวันที่ (ไม่สนตัวกรองอื่น) — 4 ชีตตามแบบรายงานฝ่ายขาย (lib/stangsExport) ──
   const exportExcel = async (scope: 'filter' | 'all') => {
     showLoading('กำลังทำไฟล์ Excel', scope === 'all' ? 'ทุกเซลล์ในช่วงวันที่ที่เลือก' : 'ตามตัวกรองที่เลือก');
     try {
       const rowsX = scope === 'all' ? sellerRows(data, data.sellers, from, to) : rows;
-      const tX = totals(rowsX);
-      const sellerSet = new Set(rowsX.map((r) => r.seller));
-      const statusX = statusBreakdown(data.visits, sellerSet, from, to).filter((x) => x.status !== VISIT_OK_STATUS);
       const filterText = scope === 'all' ? 'ทั้งหมด (ไม่ใช้ตัวกรอง)'
         : [co, branch, princ && `Princ ${princ}`, manager && `Manager ${manager}`, sup && `Sup ${sup}`, seller && `เซลล์ ${seller}`, onlyIssue && 'เฉพาะคนที่มีปัญหา'].filter(Boolean).join(' · ') || 'ทั้งหมด';
-      const info: [string, string][] = [
-        ['ช่วงวันที่', `${rangeText}${toDateText ? ` · ${toDateText}` : ''}`],
-        ['ตัวกรอง', filterText],
-        ['จำนวนเซลล์', `${rowsX.length} คน`],
-        ['Export เมื่อ', exportedAt()],
-      ];
-      const nm = new Map(data.sellers.map((s) => [s.seller, s]));
-      const pctN = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : null);
-
-      // 1) Summary — 3 แถบ + วิธีคำนวณ
-      const sumRows: XCell[][] = [
-        ['01 KPI COMPLIANCE', null, null],
-        ['ร้านตามแผน (ช่วงที่เลือก)', tX.plannedTrip, 'จำนวนร้าน × วัน ในแผนเยี่ยม (แท็บ Visit) ทุกวันในช่วงที่เลือก รวมวันที่ยังไม่ถึง'],
-        [`ร้านตามแผน ถึง ${dThai(doneTo)}`, tX.plannedToDate, 'แผนตั้งแต่ต้นช่วงถึงวันที่จบแล้วล่าสุด (ไม่นับวันนี้ที่ยังไม่จบ / วันที่ยังไม่ถึง)'],
-        ['ไปถึงร้าน (Actual Visits)', tX.visits, 'จำนวนครั้งที่เช็คอินทั้งหมด (แท็บ Compliance) รวมร้านที่ไม่อยู่ในแผน และรวมทุกสถานะ'],
-        ['เข้าเยี่ยมสำเร็จ', tX.visitOk, `เฉพาะสถานะ = ${VISIT_OK_STATUS} (${pctN(tX.visitOk, tX.visits) ?? '–'}% ของที่ไปถึงร้าน)`],
-        ['ไปถึงแต่ไม่ได้เยี่ยม', tX.visits - tX.visitOk, statusText(statusX)],
-        ['Plan Compliance %', pctN(tX.planVisited, tX.plannedToDate) == null ? null : `${pctN(tX.planVisited, tX.plannedToDate)}%`, 'ร้านในแผนที่เซลล์คนเดิมเช็คอินวันเดียวกับแผน ÷ ร้านตามแผนถึงวันที่จบแล้วล่าสุด'],
-        ['Missed Visits', tX.missed, 'ร้านตามแผนถึงวันที่จบแล้วล่าสุด − ร้านในแผนที่ไปวันเดียวกัน (คิดรายคนแล้วรวม)'],
-        ['สลับวัน', tX.moved, 'ร้านอยู่ในแผนของเซลล์คนนี้ แต่ไปคนละวันกับแผน'],
-        ['ไม่อยู่ในแผน', tX.offPlan, 'ร้านไม่อยู่ในแผนของเซลล์คนนี้เลย (ดูจากแผนในชีต)'],
-        [ADHOC_LABEL, tX.adhoc, 'แอป STANGS ระบุ Adhoc Route = yes (คนละเรื่องกับ "ไม่อยู่ในแผน")'],
-        ['มาตรฐานแผนของช่วงนี้', planStd, `${PLAN_RULE.perTrip} ร้าน / ทริป / คน (ตามสัดส่วนวันถ้าเลือกไม่เต็มทริป) · ห่างไม่เกิน ±${PLAN_RULE.tolerance * 100}% = ตามมาตรฐาน`],
-        ['02 SALES PERFORMANCE', null, null],
-        ['Active Store (รวมร้านของแต่ละเซลล์)', tX.buyingStores, 'ร้านที่มีบิลขายกับเซลล์แต่ละคน นับ 1 ต่อร้านต่อเซลล์ แล้วรวมทุกเซลล์ (ร้านที่ซื้อกับ 2 คนนับ 2)'],
-        ['ร้านซื้อเฉลี่ย / คน / วัน', tX.billDays ? (tX.buyStoreDays / tX.billDays).toFixed(1) : null, 'ร้านที่มีบิลแต่ละวันของแต่ละคนรวมกัน ÷ จำนวนวันที่มีบิลของแต่ละคนรวมกัน'],
-        ['Total Bills', tX.bills, 'จำนวนใบกำกับขาย (ไม่นับใบลดหนี้)'],
-        ['Total Sales (GIV)', Math.round(tX.sales), 'ยอดก่อนหักส่วนลด จากบิลในระบบ หักใบลดหนี้แล้ว (รวมวันที่ร้านมีแต่ใบลดหนี้)'],
-        ['NIV', Math.round(tX.niv), 'ยอดหลังหักส่วนลด หักใบลดหนี้แล้ว'],
-        ['รายการ / บิล', tX.bills ? (tX.lines / tX.bills).toFixed(2) : null, 'บรรทัดสินค้าในบิลขาย (รวมของแถม) ÷ จำนวนบิล'],
-        ['บาท / บิล', tX.bills ? Math.round(tX.sales / tX.bills) : null, 'GIV ÷ จำนวนบิล'],
-        ['03 ISSUE MONITORING', null, null],
-        ...ISSUE_ORDER.map((k): XCell[] => [
-          `${issueOf(k).label} (${issueOf(k).unit})`, tX[k],
-          `${issueOf(k).rule}${issueOf(k).unit === 'วัน' ? ' · ไม่นับวันนี้ที่ยังไม่จบ' : ''}${k === 'farCheckin' && farNote ? ` · ${farNote}` : ''}`,
-        ]),
-        ['Total Issues', rowsX.reduce((n, r) => n + r.totalIssues, 0), far.broken ? 'รวม 4 ข้อ (ไม่นับเช็คอินไกลร้าน จนกว่าจะแก้พิกัดร้าน)' : 'รวม 5 ข้อด้านบน'],
-      ];
-      // สรุปรายสาขา
-      const byBranch = new Map<string, SellerRow[]>();
-      for (const r of rowsX) { const k = `${r.company}|${r.branch}`; byBranch.set(k, [...(byBranch.get(k) ?? []), r]); }
-      const sheets: XSheet[] = [{
-        name: 'Summary', title: 'SALES KPI & COMPLIANCE · STANGS · SUMMARY', info,
-        cols: [{ header: 'หัวข้อ', width: 40 }, { header: 'ค่า', width: 18, fmt: 'int' }, { header: 'วิธีคำนวณ', width: 90 }],
-        band: (r) => r[1] == null && r[2] == null,
-        rows: sumRows,
-        notes: [
-          'ประเภทการเข้าพบ: ตามแผน = ร้านอยู่ในแผนของวันนั้น · สลับวัน = ร้านอยู่ในแผนของเซลล์คนนี้แต่เป็นแผนของวันอื่น · ไม่อยู่ในแผน = ร้านไม่อยู่ในแผนของเซลล์คนนี้เลย',
-          `${ADHOC_LABEL} = ช่อง Adhoc Route ในแอป STANGS (แอประบุเอง) — คนละตัวกับ "ไม่อยู่ในแผน"`,
-          ...NOTES,
-        ],
-      }, {
-        name: 'สรุปรายสาขา', title: 'สรุปรายบริษัท × สาขา', info,
-        cols: [
-          { header: 'บริษัท', width: 9 }, { header: 'สาขา', width: 8 }, { header: 'เซลล์', width: 8, fmt: 'int' },
-          { header: 'ร้านตามแผน (ช่วงที่เลือก)', width: 12, fmt: 'int' }, { header: 'ไปถึงร้าน', width: 10, fmt: 'int', note: X_NOTE.visits }, { header: 'เข้าเยี่ยมสำเร็จ', width: 10, fmt: 'int', note: X_NOTE.visitOk },
-          { header: 'Plan Compliance %', width: 12, fmt: 'pct' }, { header: 'Missed', width: 9, fmt: 'int' }, { header: ADHOC_LABEL, width: 10, fmt: 'int' },
-          { header: 'Active Store (รวมร้านของแต่ละเซลล์)', width: 13, fmt: 'int' },
-          { header: 'บิล', width: 9, fmt: 'int' }, { header: 'GIV', width: 14, fmt: 'int', bar: true }, { header: 'NIV', width: 14, fmt: 'int' },
-          ...ISSUE_ORDER.map((k) => ({ header: `${issueOf(k).label} (${issueOf(k).unit})`, width: 10, fmt: 'int' as const })),
-          { header: 'Total Issues', width: 10, fmt: 'int', bar: true },
-        ],
-        coColor: 0,
-        rows: [...byBranch.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, list]) => {
-          const m = totals(list);
-          return [k.split('|')[0], k.split('|')[1], list.length, m.plannedTrip, m.visits, m.visitOk, pctN(m.planVisited, m.plannedToDate), m.missed, m.adhoc,
-            m.buyingStores, m.bills, Math.round(m.sales), Math.round(m.niv), ...ISSUE_ORDER.map((i) => m[i]),
-            list.reduce((n, r) => n + r.totalIssues, 0)];
-        }),
-      }];
-
-      // 2) Seller Monitoring
-      sheets.push({
-        name: 'Seller Monitoring', title: 'SALES KPI & COMPLIANCE · STANGS', info,
-        cols: [
-          { header: 'Rank', width: 6, fmt: 'int' }, { header: 'Company', width: 9 }, { header: 'Branch', width: 8 }, { header: 'Principal', width: 9 },
-          { header: 'Supervisor Manager', width: 22 }, { header: 'Supervisor', width: 22 }, { header: 'Seller', width: 10 }, { header: 'ชื่อเซลล์', width: 24 },
-          { header: 'เข้าพบ (วัน)', width: 9, fmt: 'int' }, { header: 'แผนถึงวันล่าสุด (วัน)', width: 10, fmt: 'int' }, { header: 'วันที่มีแผนแต่ไม่ได้เข้าพบ', width: 11, fmt: 'int' },
-          { header: 'Avg Start', width: 9 }, { header: 'Avg Finish', width: 9 }, { header: 'Avg Work Hours', width: 10 }, { header: 'Avg Store Hours', width: 10 },
-          { header: 'ไปถึงร้าน / วัน', width: 9, fmt: 'dec1' },
-          { header: 'ร้านตามแผน (ช่วงที่เลือก)', width: 12, fmt: 'int' }, { header: `แผนเทียบมาตรฐาน (${PLAN_RULE.perTrip}/ทริป ±${PLAN_RULE.tolerance * 100}%)`, width: 18 },
-          { header: 'ไปถึงร้าน', width: 10, fmt: 'int', note: X_NOTE.visits }, { header: 'เข้าเยี่ยมสำเร็จ', width: 10, fmt: 'int', note: X_NOTE.visitOk },
-          { header: `เยี่ยมตามแผน (ถึง ${dShort(doneTo)})`, width: 11, fmt: 'int', note: X_NOTE.planVisited }, { header: 'Plan Compliance %', width: 11, fmt: 'pct' }, { header: 'Missed Visits', width: 10, fmt: 'int' },
-          { header: 'สลับวัน', width: 8, fmt: 'int' }, { header: 'ไม่อยู่ในแผน', width: 9, fmt: 'int' }, { header: ADHOC_LABEL, width: 10, fmt: 'int' },
-          { header: 'Active Store (ร้านที่ซื้อ)', width: 11, fmt: 'int' }, { header: 'ร้านซื้อ / วัน', width: 10, fmt: 'dec1' }, { header: 'Total Bills', width: 10, fmt: 'int' },
-          { header: 'Total Sales (GIV)', width: 14, fmt: 'int', bar: true }, { header: 'NIV', width: 14, fmt: 'int' },
-          { header: 'รายการ / บิล', width: 9, fmt: 'dec1' }, { header: 'บาท / บิล', width: 10, fmt: 'int' },
-          ...ISSUE_ORDER.map((k) => ({ header: `${issueOf(k).label} (${issueOf(k).unit})`, width: 10, fmt: 'int' as const })),
-          { header: 'Total Issues', width: 10, fmt: 'int', bar: true }, { header: 'Main Problem', width: 44 }, { header: 'Next Action', width: 52 },
-        ],
-        coColor: 1,
-        rows: rowsX.map((r, i) => [
-          i + 1, r.company, r.branch, r.principal, r.manager, r.supervisor, r.seller, r.name || null, r.workDays, r.planDays, r.missedDays,
-          hhmm(r.avgStart), hhmm(r.avgFinish), hhmm(r.avgWork), hhmm(r.avgStore), r.workDays ? Math.round((r.visits / r.workDays) * 10) / 10 : null,
-          r.plannedTrip, r.plannedTrip ? PLAN_LEVEL_LABEL[planOf(r).level] : 'ไม่มีแผน', r.visits, r.visitOk, r.planVisited, pctN(r.planVisited, r.plannedToDate), r.missed,
-          r.moved, r.offPlan, r.adhoc,
-          r.buyingStores, r.billDays ? Math.round((r.buyStoreDays / r.billDays) * 10) / 10 : null, r.bills, Math.round(r.sales), Math.round(r.niv),
-          r.bills ? Math.round((r.lines / r.bills) * 10) / 10 : null, r.bills ? Math.round(r.sales / r.bills) : null,
-          ...ISSUE_ORDER.map((k) => r[k]), r.totalIssues, problemText(r), actionText(r),
-        ]),
-        notes: NOTES,
-      });
-
-      // 3) รายวัน ทุกเซลล์ × ทุกวัน (ผลรวมของแต่ละคนเท่ากับตัวเลขในชีต Seller Monitoring)
-      const visitsX = data.visits.filter((v) => sellerSet.has(v.s) && v.d >= from && v.d <= to);
-      sheets.push({
-        name: 'รายวัน', title: 'รายวัน · ทุกเซลล์', info,
-        cols: [
-          { header: 'บริษัท', width: 8 }, { header: 'สาขา', width: 7 }, { header: 'Princ', width: 8 }, { header: 'เซลล์', width: 10 }, { header: 'ชื่อเซลล์', width: 22 },
-          { header: 'วันที่', width: 13 }, { header: 'เข้าร้านแรก', width: 10 }, { header: 'ออกร้านสุดท้าย', width: 11 }, { header: 'ชม.ทำงาน', width: 9 }, { header: 'เวลาในร้าน', width: 9 },
-          { header: 'แผน', width: 7, fmt: 'int' }, { header: 'ไปถึงร้าน', width: 9, fmt: 'int', note: X_NOTE.visits }, { header: 'เข้าเยี่ยมสำเร็จ', width: 9, fmt: 'int', note: X_NOTE.visitOk },
-          { header: 'ตามแผน', width: 8, fmt: 'int', note: X_NOTE.planVisited }, { header: 'สลับวัน', width: 7, fmt: 'int' }, { header: 'ไม่อยู่ในแผน', width: 9, fmt: 'int' }, { header: ADHOC_LABEL, width: 10, fmt: 'int' },
-          { header: issueOf('shortVisits').label, width: 10, fmt: 'int' }, { header: issueOf('farCheckin').label, width: 10, fmt: 'int' },
-          { header: 'บิล', width: 7, fmt: 'int' }, { header: 'ร้านที่ซื้อ', width: 9, fmt: 'int' }, { header: 'GIV', width: 12, fmt: 'int', bar: true }, { header: 'ปัญหาของวัน', width: 30 },
-        ],
-        coColor: 0,
-        rows: rowsX.flatMap((r) => dayStats(data, r.seller, from, to).map((x): XCell[] => [
-          r.company, r.branch, r.principal, r.seller, r.name || null, `${weekday(x.d)} ${dThai(x.d)}`,
-          x.start == null ? null : hhmm(x.start), x.end == null ? null : hhmm(x.end), x.work == null ? null : hhmm(x.work), x.start == null ? null : hhmm(x.store),
-          x.planned, x.visits, x.visitOk, x.planVisited, x.moved, x.offPlan, x.adhoc, x.shortVisits, x.farCheckin, x.bills, x.storeDays, Math.round(x.giv),
-          x.open && x.visits ? 'วันนี้ยังไม่จบ' : [x.late && 'เริ่มสาย', x.early && 'เลิกก่อนเวลา', x.shortHrs && 'ชม.น้อย'].filter(Boolean).join(' · ') || null,
-        ])),
-      });
-
-      // 4) การเข้าพบรายร้าน + ยอดขายของร้านวันนั้น (เลือกเซลล์คนเดียว → มีเลขที่ invoice / SKU)
-      const saleOf = new Map<string, { b: number; g: number; n: number; l: number }>();
-      for (const s of data.sales) {
-        if (!sellerSet.has(s.s) || s.d < from || s.d > to) continue;
-        const k = `${s.s}|${s.d}|${s.c}`; const x = saleOf.get(k) ?? { b: 0, g: 0, n: 0, l: 0 };
-        x.b += s.b; x.g += s.g; x.n += s.n; x.l += s.l; saleOf.set(k, x);
-      }
-      const inv = new Map<string, { docs: string; skus: number }>();
+      // เลือกเซลล์คนเดียว → ดึงเลขที่บิลรายร้านรายวันมาใส่ด้วย
+      const invoices = new Map<string, string>();
       if (rowsX.length === 1) {
         const one = rowsX[0];
-        const dates = [...new Set(visitsX.map((v) => v.d)), ...new Set(data.sales.filter((s) => s.s === one.seller && s.d >= from && s.d <= to).map((s) => s.d))];
-        for (const d of [...new Set(dates)].sort()) {
+        const dates = new Set([
+          ...data.visits.filter((v) => v.s === one.seller && v.d >= from && v.d <= to).map((v) => v.d),
+          ...data.sales.filter((x) => x.s === one.seller && x.d >= from && x.d <= to).map((x) => x.d),
+        ]);
+        for (const d of [...dates].sort()) {
           const r = await fetch(`/dashboard/stangs/day?${new URLSearchParams({ company: one.company, seller: one.seller, d })}`);
           if (!r.ok) continue;
           const j = (await r.json()) as { stores: DayStore[] };
-          for (const st of j.stores) inv.set(`${one.seller}|${d}|${st.store}`, { docs: st.docs.map((x) => `${x.credit ? 'ลดหนี้ ' : ''}${x.no}`).join(', '), skus: st.skus });
+          for (const st of j.stores) invoices.set(`${one.seller}|${d}|${st.store}`, st.docs.map((x) => `${x.credit ? 'ลดหนี้ ' : ''}${x.no}`).join(', '));
         }
       }
-      const withInv = rowsX.length === 1;
-      sheets.push({
-        name: 'การเข้าพบรายร้าน', title: 'การเข้าพบรายร้าน (แท็บ Compliance) + ยอดขายของร้านวันนั้น', info,
-        cols: [
-          { header: 'บริษัท', width: 8 }, { header: 'สาขา', width: 7 }, { header: 'เซลล์', width: 10 }, { header: 'ชื่อเซลล์', width: 20 }, { header: 'วันที่', width: 12 },
-          { header: 'เข้า', width: 7 }, { header: 'ออก', width: 7 }, { header: 'นาที', width: 7, fmt: 'int' }, { header: 'รหัสร้าน', width: 16 }, { header: 'ชื่อร้าน', width: 28 },
-          { header: 'ประเภท', width: 11 }, { header: ADHOC_LABEL, width: 10 }, { header: 'ห่างพิกัดร้าน (ม.)', width: 12, fmt: 'int' }, { header: 'Compliance', width: 10 }, { header: 'สถานะ', width: 20 },
-          { header: 'ขายได้', width: 8 }, { header: 'บิล', width: 6, fmt: 'int' }, { header: 'GIV', width: 11, fmt: 'int' }, { header: 'NIV', width: 11, fmt: 'int' },
-          ...(withInv ? [{ header: 'SKU', width: 6, fmt: 'int' as const }, { header: 'เลขที่เอกสาร', width: 34 }] : [{ header: 'บรรทัดสินค้า', width: 10, fmt: 'int' as const }]),
-        ],
-        coColor: 0,
-        rows: [...visitsX].sort((a, b) => a.s.localeCompare(b.s) || a.d.localeCompare(b.d) || (a.start ?? 0) - (b.start ?? 0)).map((v): XCell[] => {
-          const s = nm.get(v.s); const sale = saleOf.get(`${v.s}|${v.d}|${v.store}`); const iv = inv.get(`${v.s}|${v.d}|${v.store}`);
-          return [s?.company ?? null, s?.branch ?? null, v.s, s?.name || null, dThai(v.d), hhmm(v.start), hhmm(v.end), v.dur, v.store, v.storeName || null,
-            PLAN_TYPE_LABEL[v.pt], v.adhoc ? 'ใช่' : null, v.diff == null ? null : Math.round(v.diff), v.comp == null ? null : v.comp ? 'yes' : 'no', v.status || null,
-            sale && sale.b > 0 ? 'ขายได้' : 'ไม่ได้ขาย', sale?.b ?? null, sale ? Math.round(sale.g) : null, sale ? Math.round(sale.n) : null,
-            ...(withInv ? [iv?.skus ?? null, iv?.docs ?? null] : [sale?.l ?? null])];
-        }),
-        notes: [
-          'ประเภท: ตามแผน = ร้านในแผนวันนั้น · สลับวัน = ร้านในแผนของเซลล์คนนี้แต่เป็นวันอื่น · ไม่อยู่ในแผน = ร้านไม่อยู่ในแผนของเซลล์คนนี้เลย',
-          `${ADHOC_LABEL} = ช่อง Adhoc Route = yes ในแอป STANGS`,
-          ...(farNote ? [`ห่างพิกัดร้าน: ${farNote}`] : []),
-          withInv ? 'SKU = รหัสสินค้าไม่ซ้ำที่ขายได้ในวันนั้น (ไม่นับของแถม / ใบลดหนี้) · เลขที่เอกสารจากบิลในระบบ' : 'เลือกเซลล์คนเดียวแล้ว Export อีกครั้ง จะได้เลขที่ invoice และจำนวน SKU รายร้านด้วย',
-        ],
-      });
-
-      // 5) บิลที่ไม่มีการเข้าพบในวันนั้น
-      const visited = new Set(visitsX.map((v) => `${v.s}|${v.d}|${v.store}`));
-      sheets.push({
-        name: 'บิลไม่มีการเข้าพบ', title: 'ร้านที่มีบิลขาย แต่วันนั้นไม่มีการเข้าพบใน STANGS', info,
-        cols: [
-          { header: 'บริษัท', width: 8 }, { header: 'สาขา', width: 7 }, { header: 'เซลล์', width: 10 }, { header: 'ชื่อเซลล์', width: 20 }, { header: 'วันที่', width: 12 },
-          { header: 'รหัสร้าน', width: 18 }, { header: 'บิล', width: 6, fmt: 'int' }, { header: 'GIV', width: 12, fmt: 'int', bar: true }, { header: 'NIV', width: 12, fmt: 'int' },
-        ],
-        coColor: 0,
-        rows: [...saleOf.entries()].filter(([k, x]) => x.b > 0 && !visited.has(k)).sort(([a], [b]) => a.localeCompare(b)).map(([k, x]): XCell[] => {
-          const [sCode, d, store] = k.split('|'); const s = nm.get(sCode);
-          return [s?.company ?? null, s?.branch ?? null, sCode, s?.name || null, dThai(d), store, x.b, Math.round(x.g), Math.round(x.n)];
-        }),
-      });
-
+      const sheets = stangsSheets({ data, rows: rowsX, from, to, info, filterText, exportedAt: exportedAt(), invoices });
       downloadBuffer(await buildWorkbook(sheets), `STANGS-KPI-Compliance-${scope === 'all' ? 'ทั้งหมด' : 'ตามfilter'}-${from}_${to}${scope === 'filter' && seller ? `-${seller}` : ''}.xlsx`);
       closeLoading();
       showToast('ดาวน์โหลดไฟล์ Excel แล้ว');
@@ -838,26 +669,3 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
     </>
   );
 }
-
-// คำอธิบายบนหัวคอลัมน์ในไฟล์ Excel (วางเมาส์ที่หัวคอลัมน์)
-const X_NOTE = {
-  visits: `ไปถึงร้าน = จำนวนครั้งที่เช็คอินร้านในแอป STANGS ทุกครั้ง ทุกสถานะ (${VISIT_OK_STATUS} / ร้านปิด / เจ้าของไม่สะดวก ฯลฯ) รวมร้านนอกแผน
-ร้านเดียวเช็คอิน 2 ครั้ง นับ 2`,
-  visitOk: `เข้าเยี่ยมสำเร็จ = เฉพาะเช็คอินที่สถานะ "${VISIT_OK_STATUS}"
-ไปถึงร้าน − เข้าเยี่ยมสำเร็จ = ไปถึงแต่ไม่ได้เยี่ยม (เช่น ร้านปิด / เจ้าของไม่สะดวก)`,
-  planVisited: `เยี่ยมตามแผน = ร้านในแผนของวันนั้น ที่เซลล์ไปเช็คอินในวันเดียวกัน (ทุกสถานะ) นับถึงวันที่จบแล้วล่าสุด
-ไม่รวมสลับวัน / ร้านไม่อยู่ในแผน · อาจมากกว่าเข้าเยี่ยมสำเร็จได้
-Plan Compliance % = เยี่ยมตามแผน ÷ แผนถึงวันที่จบแล้ว`,
-};
-
-const NOTES = [
-  'เข้าพบ (วัน) = วันที่มีการเช็คอิน · แผนถึงวันล่าสุด (วัน) = วันที่มีแผนของเซลล์คนนั้นถึงวันที่มีข้อมูลล่าสุด (ไม่นับวันที่ยังไม่ถึง) · Avg Start / Finish = เข้าร้านแรก / ออกร้านสุดท้ายเฉลี่ยต่อวัน (วันที่จบแล้ว)',
-  'Avg Work Hours = ร้านแรก → ร้านสุดท้าย · Avg Store Hours = เวลาในร้านรวมต่อวัน',
-  `ไปถึงร้าน = จำนวนครั้งที่เช็คอินร้านในแอป STANGS ทุกสถานะ (${VISIT_OK_STATUS} / ร้านปิด / เจ้าของไม่สะดวก ฯลฯ) รวมร้านนอกแผน · ร้านเดียวเช็คอิน 2 ครั้งนับ 2`,
-  `เข้าเยี่ยมสำเร็จ = เฉพาะเช็คอินที่สถานะ "${VISIT_OK_STATUS}" · ไปถึงร้าน − เข้าเยี่ยมสำเร็จ = ไปถึงแต่ไม่ได้เยี่ยม (ดูสาเหตุในชีต Summary)`,
-  'เยี่ยมตามแผน = ร้านในแผนของวันนั้นที่ไปเช็คอินในวันเดียวกัน (ทุกสถานะ) นับถึงวันที่จบแล้วล่าสุด · ไม่รวมสลับวัน / ไม่อยู่ในแผน · จึงอาจมากกว่าเข้าเยี่ยมสำเร็จได้ และใช้คิด Plan Compliance %',
-  'Plan Compliance % = ร้านในแผนที่ไปจริงในวันเดียวกัน ÷ แผนถึงวันที่จบแล้วล่าสุด · Missed Visits = แผนถึงวันที่จบแล้วล่าสุด − ร้านในแผนที่ไปจริง · วันนี้ยังไม่จบไม่นับ',
-  'GIV / NIV หักใบลดหนี้แล้ว รวมวันที่ร้านมีแต่ใบลดหนี้ (ตรงกับหน้าอื่น) · Active Store รวม = รวมร้านของแต่ละเซลล์',
-  `เกณฑ์: เริ่มงานสาย > ${hhmm(RULES.lateStart)} · เลิกงานก่อนเวลา < ${hhmm(RULES.earlyFinish)} · ชม.ทำงานน้อย < ${RULES.shortHours / 60} ชม. · เยี่ยมสั้น < ${RULES.shortVisit} นาที · เช็คอินไกลร้าน = ห่างพิกัดร้าน > ${RULES.farCheckinM} ม. (Diff m)`,
-  `Total Issues = เริ่มงานสาย + เลิกงานก่อนเวลา + ชม.ทำงานน้อย + เยี่ยมสั้น + เช็คอินไกลร้าน (ถ้าเช็คอินไกลเกิน ${RULES.farBrokenShare * 100}% ของการเข้าพบ = พิกัดร้านน่าจะผิด ไม่นับข้อนี้)`,
-];
