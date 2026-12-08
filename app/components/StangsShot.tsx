@@ -30,10 +30,9 @@ function download(blob: Blob, name: string) {
 
 type Shot = { url: string; file: File };
 
-export default function StangsShot({ rows, title, sub, fileTag, problemText, actionText, disabled, farNote }: {
+export default function StangsShot({ rows, title, sub, fileTag, problemText, actionText, disabled }: {
   rows: SellerRow[]; title: string; sub: string; fileTag: string;
   problemText: (r: SellerRow) => string; actionText: (r: SellerRow) => string; disabled?: boolean;
-  farNote?: string | null; // พิกัดร้านน่าจะผิด → คอลัมน์เช็คอินไกลเป็นสีเทา ไม่นับใน Total Issues
 }) {
   const sheet = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
@@ -110,7 +109,7 @@ export default function StangsShot({ rows, title, sub, fileTag, problemText, act
 
   // ไฮไลท์แดง = เกินเกณฑ์ (เหมือนชีต Seller Monitoring) · เทา = ตัวเลขยังใช้ไม่ได้
   const bad = (on: boolean) => (on ? 'bad' : undefined);
-  const far = (r: SellerRow) => (farNote ? 'off' : bad(r.farCheckin > 0));
+  const far = (r: SellerRow) => bad(r.farCheckin > 0);
   const tot = rows.reduce((t, r) => ({
     planned: t.planned + r.plannedTrip, toDate: t.toDate + r.plannedToDate, visits: t.visits + r.visits, visitOk: t.visitOk + r.visitOk,
     planVisited: t.planVisited + r.planVisited, missed: t.missed + r.missed, adhoc: t.adhoc + r.adhoc, buying: t.buying + r.buyingStores,
@@ -170,7 +169,7 @@ export default function StangsShot({ rows, title, sub, fileTag, problemText, act
                 <th>ร้านตามแผน (ช่วงที่เลือก)</th><th>ไปถึงร้าน</th><th>เข้าเยี่ยมสำเร็จ</th><th>Plan Compliance %</th><th>Missed Visits</th><th>{ADHOC_LABEL}</th>
                 <th>Active Store (ร้านที่ซื้อ)</th><th>Total Bills</th><th>Total Sales (GIV)</th><th>รายการ / บิล</th><th>บาท / บิล</th>
                 <th>{issueLabel('lateStart')}</th><th>{issueLabel('earlyFinish')}</th><th>{issueLabel('shortHours')}</th><th>{issueLabel('shortVisits')}</th>
-                <th className={farNote ? 'off' : undefined}>{issueLabel('farCheckin')}{farNote ? ' (ยังใช้ไม่ได้)' : ''}</th><th>Total Issues</th>
+                <th>{issueLabel('farCheckin')}</th><th>Total Issues</th>
                 <th className="l">Main Problem</th><th className="l">Next Action</th>
               </tr>
             </thead>
@@ -231,7 +230,7 @@ export default function StangsShot({ rows, title, sub, fileTag, problemText, act
                 <td>{fmtInt(tot.early)}</td>
                 <td>{fmtInt(tot.short)}</td>
                 <td>{fmtInt(tot.quick)}</td>
-                <td className={farNote ? 'off' : undefined}>{fmtInt(tot.far)}</td>
+                <td>{fmtInt(tot.far)}</td>
                 <td>{fmtInt(tot.issues)}</td>
                 <td /><td />
               </tr>
@@ -241,7 +240,6 @@ export default function StangsShot({ rows, title, sub, fileTag, problemText, act
             แดง = เกินเกณฑ์ · เข้าพบ / แผน แดงเมื่อมีวันที่มีแผนแต่ไม่ได้เข้าพบเลย (วันที่จบแล้ว) · เริ่มงานสาย หลัง {hhmm(RULES.lateStart)} · เลิกงานก่อน {hhmm(RULES.earlyFinish)} ·
             ชม.ทำงาน &lt; {RULES.shortHours / 60} ชม. · เยี่ยมสั้น &lt; {RULES.shortVisit} นาที · เช็คอินไกล &gt; {RULES.farCheckinM} ม. · Plan Compliance &lt; {RULES.complianceLow}% ·
             เริ่มสาย / เลิกก่อน / ชม.น้อย นับเป็นวัน (ไม่นับวันนี้ที่ยังไม่จบ) · เยี่ยมสั้น / เช็คอินไกล นับเป็นครั้ง
-            {farNote ? <><br />เช็คอินไกลร้าน (สีเทา): {farNote} · Total Issues จึงไม่นับข้อนี้</> : null}
           </p>
         </div>
       </div>

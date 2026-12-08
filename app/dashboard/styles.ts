@@ -237,6 +237,12 @@ export const DASHBOARD_CSS = `
         .stg-table td { padding-top: 16px; padding-bottom: 16px; }
         .stg-table td:nth-child(3), .stg-table td:nth-child(4), .stg-table td:nth-child(5) { padding-right: 18px; }
         .stg-rank { font-size: 15px; font-weight: 700; color: var(--neutral); }
+        /* ตัวกรองบนตาราง Seller Monitoring */
+        .stg-tbar { display: grid; grid-template-columns: minmax(200px, 2fr) repeat(3, minmax(140px, 1fr)) auto; gap: 10px 12px; align-items: end; margin: 4px 0 14px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--alt, #F7F9FC); }
+        .stg-tbar .field { margin: 0; min-width: 0; }
+        .stg-tbar select, .stg-tbar .input { width: 100%; }
+        .stg-tbar-n { align-self: end; padding-bottom: 10px !important; justify-self: end; font-size: 13px; font-weight: 600; color: var(--text-2); white-space: nowrap; padding-bottom: 2px; }
+        @media (max-width: 900px) { .stg-tbar { grid-template-columns: 1fr 1fr; } .stg-tbar-q, .stg-tbar-sort { grid-column: 1 / -1; } .stg-tbar-n { grid-column: 1 / -1; justify-self: start; } }
         .stg-cell { display: flex; flex-direction: column; gap: 4px; line-height: 1.4; }
         .stg-cell.r { align-items: flex-end; text-align: right; }
         .stg-main { font-size: 17px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }

@@ -58,13 +58,13 @@ export type StangsExportInput = {
   filterText: string;
   exportedAt: string;
   invoices: Map<string, string>; // "เซลล์|วันที่|ร้าน" → เลขที่เอกสาร (มีเฉพาะตอนเลือกเซลล์คนเดียว)
+  sortLabel?: string;             // ลำดับของชีต Summary (ตามที่เลือกบนตาราง)
 };
 
-export function stangsSheets({ data, rows, from, to, info: ri, filterText, exportedAt, invoices }: StangsExportInput): XSheet[] {
-  const { asOf, doneTo, todayOpen, far } = ri;
+export function stangsSheets({ data, rows, from, to, info: ri, filterText, exportedAt, invoices, sortLabel = 'Total Issues มากไปน้อย' }: StangsExportInput): XSheet[] {
+  const { asOf, doneTo, todayOpen } = ri;
   const sellerSet = new Set(rows.map((r) => r.seller));
   const nm = new Map(data.sellers.map((s) => [s.seller, s]));
-  const farOn = !far.broken; // พิกัดร้านน่าจะผิด → ไม่นับเช็คอินไกลเป็นปัญหา
   const rangeText = `${dThai(from)} – ${dThai(to)}`;
   const info: [string, string][] = [
     ['ข้อมูลถึงวันที่', `${dThai(asOf)} | Seller ${rows.length} คน | ช่วงที่เลือก ${rangeText}${todayOpen ? ` | วันนี้ยังไม่จบ: แผน % / Missed / เริ่มสาย / เลิกก่อน / ชม.น้อย นับถึง ${dThai(doneTo)}` : ''}`],
@@ -131,7 +131,7 @@ export function stangsSheets({ data, rows, from, to, info: ri, filterText, expor
     { header: 'Early Finish', width: 8, fmt: 'int', note: `วันที่ออกร้านสุดท้ายก่อน ${hhmm(RULES.earlyFinish)}` },
     { header: 'Short Hours', width: 8, fmt: 'int', note: `วันที่ร้านแรก → ร้านสุดท้าย < ${RULES.shortHours / 60} ชม.` },
     { header: 'Short Visits', width: 8, fmt: 'int', note: `ครั้งที่อยู่ร้าน < ${RULES.shortVisit} นาที` },
-    { header: 'Far Check-in', width: 8, fmt: 'int', note: `ครั้งที่เช็คอินห่างพิกัดร้าน > ${RULES.farCheckinM} ม.${farOn ? '' : ' · ช่วงนี้พิกัดร้านน่าจะผิด ไม่นับใน Total Issues'}` },
+    { header: 'Far Check-in', width: 8, fmt: 'int', note: `ครั้งที่เช็คอินห่างพิกัดร้าน > ${RULES.farCheckinM} ม.` },
     { header: 'Possible Split Bills', width: 9, fmt: 'int', note: NOTE.split },
     { header: 'Total Issues', width: 9, fmt: 'int', bar: true, note: NOTE.issues },
     { header: 'Main Problem', width: 46 }, { header: 'Next Action', width: 52 },
@@ -163,7 +163,7 @@ export function stangsSheets({ data, rows, from, to, info: ri, filterText, expor
       comp != null && comp < RULES.complianceLow && C['Plan Compliance %'],
       r.missed > 0 && r.plannedToDate > 0 && C['Missed Visits'],
       r.lateStart > 0 && C['Late Start'], r.earlyFinish > 0 && C['Early Finish'], r.shortHours > 0 && C['Short Hours'],
-      r.shortVisits > 0 && C['Short Visits'], farOn && r.farCheckin > 0 && C['Far Check-in'], split > 0 && C['Possible Split Bills'],
+      r.shortVisits > 0 && C['Short Visits'], r.farCheckin > 0 && C['Far Check-in'], split > 0 && C['Possible Split Bills'],
       r.totalIssues > 0 && C['Total Issues'],
     ]);
   });
@@ -204,13 +204,13 @@ export function stangsSheets({ data, rows, from, to, info: ri, filterText, expor
       const done = x.d <= doneTo;
       const missed = done && x.planned ? Math.max(x.planned - x.planVisited, 0) : null;
       const comp = done ? pctN(x.planVisited, x.planned) : null;
-      const issues = +x.late + +x.early + +x.shortHrs + x.shortVisits + (farOn ? x.farCheckin : 0);
+      const issues = +x.late + +x.early + +x.shortHrs + x.shortVisits + x.farCheckin;
       const p = x.visits === 0 && x.planned > 0 && done
         ? { problem: `ไม่มีเช็คอินทั้งวัน (แผน ${x.planned} ร้าน)`, action: ACTION.noVisit }
         : x.open && x.visits ? { problem: 'วันนี้ยังไม่จบ', action: '' }
         : problemOf([
           { key: 'missed', n: missed ?? 0 }, { key: 'lateStart', n: +x.late }, { key: 'earlyFinish', n: +x.early }, { key: 'shortHours', n: +x.shortHrs },
-          { key: 'shortVisits', n: x.shortVisits }, { key: 'farCheckin', n: farOn ? x.farCheckin : 0 }, { key: 'split', n: ex.split },
+          { key: 'shortVisits', n: x.shortVisits }, { key: 'farCheckin', n: x.farCheckin }, { key: 'split', n: ex.split },
         ]);
       const row: XCell[] = [
         x.d, r.company, r.branch, r.principal, r.manager, r.supervisor, r.seller, r.name || null,
@@ -223,7 +223,7 @@ export function stangsSheets({ data, rows, from, to, info: ri, filterText, expor
         x.late && D.Start, x.early && D.Finish, x.shortHrs && D['Work Hours'],
         comp != null && comp < RULES.complianceLow && D['Plan Compliance %'], !!missed && D['Missed Visits'],
         x.late && D['Late Start'], x.early && D['Early Finish'], x.shortHrs && D['Short Hours'],
-        x.shortVisits > 0 && D['Short Visits'], farOn && x.farCheckin > 0 && D['Far Check-in'], ex.split > 0 && D['Possible Split Bills'],
+        x.shortVisits > 0 && D['Short Visits'], x.farCheckin > 0 && D['Far Check-in'], ex.split > 0 && D['Possible Split Bills'],
         issues > 0 && D['Total Issues'],
       ]));
     }
@@ -272,7 +272,7 @@ export function stangsSheets({ data, rows, from, to, info: ri, filterText, expor
     const probs: [string, string][] = [];
     if (!okV) probs.push([`ไปถึงแต่ไม่ได้เยี่ยม (${v.status.trim() || 'ไม่ระบุสถานะ'})`, 'ติดตามเหตุผล / นัดเยี่ยมใหม่']);
     if (short) probs.push([`เยี่ยมสั้น ${v.dur} นาที`, ACTION.shortVisits]);
-    if (farV && farOn) probs.push([`เช็คอินห่างร้าน${v.diff == null ? '' : ` ${Math.round(v.diff).toLocaleString('en-US')} ม.`}`, ACTION.farCheckin]);
+    if (farV) probs.push([`เช็คอินห่างร้าน${v.diff == null ? '' : ` ${Math.round(v.diff).toLocaleString('en-US')} ม.`}`, ACTION.farCheckin]);
     if (split) probs.push([`ร้านนี้มี ${sl!.b} บิลในวันเดียว`, ACTION.split]);
     const row: XCell[] = [
       v.d, ...whoOf(v.s), no, v.store, v.storeName || null, PLAN_TYPE_LABEL[v.pt], v.status.trim() || null,
@@ -287,7 +287,7 @@ export function stangsSheets({ data, rows, from, to, info: ri, filterText, expor
     ];
     return flag(row, [
       !okV && V['Visit Status'], short && V['Visit Duration'], short && V['Short Visits'],
-      farV && farOn && V['Check-in Distance'], farV && farOn && V['Far Check-in'], split && V['Possible Split Bills'],
+      farV && V['Check-in Distance'], farV && V['Far Check-in'], split && V['Possible Split Bills'],
     ]);
   });
   // ร้านที่มีบิลขาย แต่วันนั้นไม่มีเช็คอินร้านนี้
@@ -331,7 +331,6 @@ export function stangsSheets({ data, rows, from, to, info: ri, filterText, expor
     ['Possible Split Bills', NOTE.split],
     ['Daily Issues', `Late > ${hhmm(RULES.lateStart)} · Early < ${hhmm(RULES.earlyFinish)} · Work < ${RULES.shortHours / 60} ชม. · Short Visit < ${RULES.shortVisit} นาที · Check-in > ${RULES.farCheckinM} ม. · วันนี้ที่ยังไม่จบไม่ตัดสินเริ่มสาย / เลิกก่อน / ชม.น้อย`],
     ['Total Issues', NOTE.issues],
-    ...(farOn ? [] : [['Far Check-in', `เช็คอินไกลเกิน ${RULES.farBrokenShare * 100}% ของการเข้าพบในช่วงนี้ → พิกัดร้านใน Master น่าจะผิด จึงไม่นับใน Total Issues จนกว่าจะแก้พิกัด`] as [string, string]]),
     ['Visit & Sales Details', 'ทุกเช็คอิน 1 แถว + ร้านที่มีบิลแต่ไม่มีเช็คอินวันนั้น · ร้านเดียวเช็คอิน 2 ครั้ง ยอดขายใส่แถวแรกแถวเดียว · ร้านในแผนที่ไม่ได้ไป ดูจำนวนใน Missed Visits ของ Compliance Daily'],
     ['Invoice No.', withInv ? 'เลขที่บิลจากระบบ (ลดหนี้ = ใบลดหนี้)' : 'ว่าง — เลือกเซลล์คนเดียวแล้ว Export อีกครั้ง จะได้เลขที่บิลรายร้าน'],
     ['สีแดง', 'ช่องที่ผิดเกณฑ์ (เริ่มสาย / เลิกก่อน / ชม.น้อย / Plan Compliance < 80% / มีปัญหา)'],
@@ -340,7 +339,7 @@ export function stangsSheets({ data, rows, from, to, info: ri, filterText, expor
   return [
     {
       name: 'Summary', title: 'SALES KPI & COMPLIANCE | STANGS', info,
-      groups: [{ label: 'SELLER MONITORING | Total Issues มากไปน้อย', span: sumCols.length }],
+      groups: [{ label: `SELLER MONITORING | ${sortLabel}`, span: sumCols.length }],
       cols: sumCols, rows: sumRows, total, coColor: 1, cellStyle,
     },
     { name: 'Compliance Daily', title: 'COMPLIANCE DAILY | STANGS', info, cols: dayCols, rows: dayRows, coColor: 1, cellStyle },

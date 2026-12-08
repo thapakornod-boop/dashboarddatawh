@@ -8,8 +8,6 @@ export const RULES = {
   shortHours: 6 * 60,     // ร้านแรก → ร้านสุดท้าย น้อยกว่า 6 ชม. = ชั่วโมงทำงานน้อย
   shortVisit: 3,          // อยู่ร้านน้อยกว่า 3 นาที = เยี่ยมสั้น
   farCheckinM: 100,       // Diff (m) เกิน 100 ม. = เช็คอินไกล (ไม่มีค่า Diff ใช้ช่อง Compliance = no แทน)
-  farBrokenShare: 0.5,    // เช็คอินไกลเกินครึ่งของการเข้าพบในช่วง → พิกัดร้านใน Master น่าจะผิด ตัวเลขนี้ยังใช้ไม่ได้
-  farMinVisits: 20,       // ต้องมีการเข้าพบอย่างน้อยเท่านี้ถึงจะตัดสินว่าพิกัดผิด
   complianceLow: 80,      // Plan Compliance ต่ำกว่า 80% = ต่ำ (เทียบกับค่าที่ปัดแล้วตามที่แสดง)
 };
 
@@ -101,18 +99,15 @@ const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.le
 // ── ช่วงวันที่ที่นับ + คุณภาพพิกัดร้าน ─────────────────────────────────────────────
 // asOf   = วันที่มีการเข้าพบล่าสุด (ไม่เกินวันสุดท้ายของช่วง)
 // doneTo = วันที่จบแล้วล่าสุด: ถ้า asOf เป็นวันนี้ (ยังไม่จบ) → เมื่อวาน · ใช้กับแผน % / Missed
-export type FarQuality = { far: number; total: number; share: number; medianM: number | null; broken: boolean };
+export type FarQuality = { far: number; total: number; share: number };
 export type RangeInfo = { asOf: string; doneTo: string; todayOpen: boolean; far: FarQuality };
 
-// เช็คอินไกลเกินครึ่งของการเข้าพบทั้งหมดในช่วง (ทุกเซลล์) → พิกัดร้านใน Master น่าจะผิด ไม่ใช่เซลล์เช็คอินไกลจริง
+// เช็คอินไกลร้าน: จำนวน / สัดส่วนของการเข้าพบทั้งหมดในช่วง (ทุกเซลล์) — นับเป็นปัญหาเสมอ (เซลล์เช็คอินไม่ตรงร้าน เช่นซอยบิล)
 export function farQuality(data: StangsData, from: string, to: string): FarQuality {
   const xs = data.visits.filter((v) => v.d >= from && v.d <= to);
   const far = xs.filter(isFar).length;
-  const diffs = xs.map((v) => v.diff).filter((n): n is number => n != null).sort((a, b) => a - b);
-  const mid = Math.floor(diffs.length / 2);
-  const medianM = diffs.length ? (diffs.length % 2 ? diffs[mid] : (diffs[mid - 1] + diffs[mid]) / 2) : null;
   const share = xs.length ? far / xs.length : 0;
-  return { far, total: xs.length, share, medianM, broken: xs.length >= RULES.farMinVisits && share > RULES.farBrokenShare };
+  return { far, total: xs.length, share };
 }
 
 export function rangeInfo(data: StangsData, from: string, to: string): RangeInfo {
@@ -173,7 +168,7 @@ export function dayStats(data: StangsData, seller: string, from: string, to: str
 }
 
 export function sellerRows(data: StangsData, sellers: SSeller[], from: string, to: string): SellerRow[] {
-  const { asOf, doneTo, far } = rangeInfo(data, from, to);
+  const { asOf, doneTo } = rangeInfo(data, from, to);
   const salesBy = new Map<string, SSale[]>();
   for (const s of data.sales) if (s.d >= from && s.d <= to) { const l = salesBy.get(s.s); if (l) l.push(s); else salesBy.set(s.s, [s]); }
   // วันตามปฏิทินทริป (มีแผนของเซลล์คนใดก็ได้) ถึงวันล่าสุด — ใช้กับเซลล์ที่ไม่มีแผนของตัวเอง
@@ -207,15 +202,13 @@ export function sellerRows(data: StangsData, sellers: SSeller[], from: string, t
     // วันที่มีแผนแต่ไม่ได้เข้าพบเลย (เฉพาะวันที่จบแล้ว) → สีแดงเฉพาะกรณีนี้
     const missedDays = planDates.filter((d) => d <= doneTo && !visitedDays.has(d)).length;
     const base = workedDone.length ? workedDone : worked; // ค่าเฉลี่ยใช้วันที่จบแล้ว (วันนี้ยังไม่จบ)
-    const counted = ISSUES.filter((i) => !(i.key === 'farCheckin' && far.broken));
-    const problems = counted.map((i) => ({ key: i.key, label: i.label, n: m[i.key], unit: i.unit as string })).filter((p) => p.n > 0).sort((a, b) => b.n - a.n);
+    const problems = ISSUES.map((i) => ({ key: i.key, label: i.label, n: m[i.key], unit: i.unit as string })).filter((p) => p.n > 0).sort((a, b) => b.n - a.n);
     return {
       ...s, ...m,
       planDays: planDates.length, missedDays,
       avgStart: avg(base.map((x) => x.start!)), avgFinish: avg(base.map((x) => x.end!)),
       avgWork: avg(base.map((x) => x.work!)), avgStore: avg(base.map((x) => x.store)),
-      // พิกัดร้านน่าจะผิด → ไม่นับเช็คอินไกลใน Total Issues / การจัดอันดับ
-      totalIssues: counted.reduce((t, i) => t + m[i.key], 0),
+      totalIssues: ISSUES.reduce((t, i) => t + m[i.key], 0),
       problems,
     };
   }).sort((a, b) => b.totalIssues - a.totalIssues || a.seller.localeCompare(b.seller));

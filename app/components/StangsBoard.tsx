@@ -34,6 +34,18 @@ const dThai = (d: string) => (d ? `${Number(d.slice(8, 10))}/${Number(d.slice(5,
 const WEEKDAY = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
 const weekday = (d: string) => WEEKDAY[new Date(`${d}T00:00:00Z`).getUTCDay()];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+type SortKey = 'issuesDesc' | 'issuesAsc' | 'compAsc' | 'compDesc' | 'givDesc' | 'givAsc' | 'seller';
+const compOf = (r: SellerRow) => (r.plannedToDate ? r.planVisited / r.plannedToDate : -1);
+const bySeller = (a: SellerRow, b: SellerRow) => a.seller.localeCompare(b.seller);
+const SORTS: Record<SortKey, { label: string; cmp: (a: SellerRow, b: SellerRow) => number }> = {
+  issuesDesc: { label: 'Total Issues มากไปน้อย', cmp: (a, b) => b.totalIssues - a.totalIssues || bySeller(a, b) },
+  issuesAsc: { label: 'Total Issues น้อยไปมาก', cmp: (a, b) => a.totalIssues - b.totalIssues || bySeller(a, b) },
+  compAsc: { label: '% ตามแผน น้อยไปมาก', cmp: (a, b) => compOf(a) - compOf(b) || bySeller(a, b) },
+  compDesc: { label: '% ตามแผน มากไปน้อย', cmp: (a, b) => compOf(b) - compOf(a) || bySeller(a, b) },
+  givDesc: { label: 'ยอดขาย GIV มากไปน้อย', cmp: (a, b) => b.sales - a.sales || bySeller(a, b) },
+  givAsc: { label: 'ยอดขาย GIV น้อยไปมาก', cmp: (a, b) => a.sales - b.sales || bySeller(a, b) },
+  seller: { label: 'รหัสเซลล์ A → Z', cmp: bySeller },
+};
 const ISSUE_ORDER: IssueKey[] = ['lateStart', 'earlyFinish', 'shortHours', 'shortVisits', 'farCheckin'];
 const issueOf = (k: IssueKey) => ISSUES.find((x) => x.key === k)!;
 
@@ -83,6 +95,9 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
   const [sup, setSup] = useState(ALL);
   const [seller, setSeller] = useState(ALL);
   const [onlyIssue, setOnlyIssue] = useState(false);
+  // ตัวกรองบนตาราง Seller Monitoring: ค้นรหัส / ชื่อเซลล์ + เรียงลำดับ (สาขา / Princ ใช้ค่าเดียวกับตัวกรองด้านบน)
+  const [q, setQ] = useState('');
+  const [sortBy, setSortBy] = useState<SortKey>('issuesDesc');
   const [openDay, setOpenDay] = useState('');
   const [daySales, setDaySales] = useState<Record<string, DaySales>>({});
   const toggleDay = (seller: string, company: string, d: string) => {
@@ -119,7 +134,11 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
   const allRows = useMemo(() => sellerRows(data, data.sellers.filter(okSp), from, to),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [data, from, to, co, branch, princ, manager, sup]);
-  const rows = allRows.filter((r) => (!seller || r.seller === seller) && (!onlyIssue || r.totalIssues > 0));
+  const qn = q.trim().toLowerCase();
+  const rows = allRows
+    .filter((r) => (!seller || r.seller === seller) && (!onlyIssue || r.totalIssues > 0)
+      && (!qn || r.seller.toLowerCase().includes(qn) || r.name.toLowerCase().includes(qn)))
+    .sort(SORTS[sortBy].cmp);
   const t: Metrics = totals(rows);
   // วันสุดท้ายของทริปแต่ละเดือน = วันสุดท้ายที่มีแผนเยี่ยมของเดือนนั้น (server ส่งมา ดูทั้งเดือน)
   const tripEnd = useMemo(() => new Map(Object.entries(data.tripEnd)), [data.tripEnd]);
@@ -138,7 +157,7 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
     setOpenDay('');
     if (code) setTimeout(() => document.getElementById('stg-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
   };
-  const reset = () => { setCo(ALL); setBranch(ALL); setPrinc(ALL); setManager(ALL); setSup(ALL); setSeller(ALL); setOnlyIssue(false); };
+  const reset = () => { setCo(ALL); setBranch(ALL); setPrinc(ALL); setManager(ALL); setSup(ALL); setSeller(ALL); setOnlyIssue(false); setQ(''); setSortBy('issuesDesc'); };
   // ปุ่มลัด: อิงวันที่ล่าสุดที่มีข้อมูลที่บันทึกไว้
   const shift = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
   const clip = (d: string) => (d < data.minDate ? data.minDate : d > data.maxDate ? data.maxDate : d);
@@ -158,11 +177,7 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
   const toDateText = todayOpen
     ? `วันนี้ (${dThai(data.today)}) ยังไม่จบ — Plan Compliance / Missed / เริ่มสาย / เลิกก่อน / ชม.น้อย นับถึง ${dThai(doneTo)}`
     : to > asOf ? `แผน / การเข้าพบนับถึง ${dThai(asOf)} (วันที่มีข้อมูลเข้าพบล่าสุด)` : '';
-  const km = far.medianM == null ? '–' : (far.medianM / 1000).toLocaleString('th-TH', { maximumFractionDigits: 1 });
-  const farNote = far.broken
-    ? `พิกัดร้านใน Master น่าจะผิด (ค่ากลางห่างร้าน ${km} กม.) — ตัวเลขนี้ยังใช้ไม่ได้ ต้องแก้พิกัดร้านก่อน`
-    : null;
-  const issuesCount = far.broken ? 4 : 5;
+  const issuesCount = ISSUES.length;
 
   const problemText = (r: SellerRow) => (r.problems.length ? r.problems.slice(0, 3).map((p) => `${p.label} ${fmtInt(p.n)} ${p.unit}`).join(' · ') : 'ไม่พบปัญหา');
   const actionText = (r: SellerRow) => (r.workDays === 0 ? 'ไม่มีข้อมูลเข้าพบ — ตรวจสอบการใช้แอป STANGS'
@@ -174,7 +189,7 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
     try {
       const rowsX = scope === 'all' ? sellerRows(data, data.sellers, from, to) : rows;
       const filterText = scope === 'all' ? 'ทั้งหมด (ไม่ใช้ตัวกรอง)'
-        : [co, branch, princ && `Princ ${princ}`, manager && `Manager ${manager}`, sup && `Sup ${sup}`, seller && `เซลล์ ${seller}`, onlyIssue && 'เฉพาะคนที่มีปัญหา'].filter(Boolean).join(' · ') || 'ทั้งหมด';
+        : [co, branch, princ && `Princ ${princ}`, manager && `Manager ${manager}`, sup && `Sup ${sup}`, seller && `เซลล์ ${seller}`, qn && `ค้น "${q.trim()}"`, onlyIssue && 'เฉพาะคนที่มีปัญหา', `เรียง ${SORTS[sortBy].label}`].filter(Boolean).join(' · ') || 'ทั้งหมด';
       // เลือกเซลล์คนเดียว → ดึงเลขที่บิลรายร้านรายวันมาใส่ด้วย
       const invoices = new Map<string, string>();
       if (rowsX.length === 1) {
@@ -190,7 +205,7 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
           for (const st of j.stores) invoices.set(`${one.seller}|${d}|${st.store}`, st.docs.map((x) => `${x.credit ? 'ลดหนี้ ' : ''}${x.no}`).join(', '));
         }
       }
-      const sheets = stangsSheets({ data, rows: rowsX, from, to, info, filterText, exportedAt: exportedAt(), invoices });
+      const sheets = stangsSheets({ data, rows: rowsX, from, to, info, filterText, exportedAt: exportedAt(), invoices, sortLabel: scope === 'all' ? undefined : SORTS[sortBy].label });
       downloadBuffer(await buildWorkbook(sheets), `STANGS-KPI-Compliance-${scope === 'all' ? 'ทั้งหมด' : 'ตามfilter'}-${from}_${to}${scope === 'filter' && seller ? `-${seller}` : ''}.xlsx`);
       closeLoading();
       showToast('ดาวน์โหลดไฟล์ Excel แล้ว');
@@ -205,10 +220,9 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
   // ชิปปัญหา 5 ข้อ (ตารางเซลล์ / รายละเอียด) — มือถือแสดงเกณฑ์ใต้ชื่อ ไม่ต้อง hover
   const chips = (r: SellerRow) => ISSUES.map((it) => {
     const n = r[it.key];
-    const off = it.key === 'farCheckin' && far.broken;
     return (
-      <span key={it.key} className={`stg-chip${off ? ' off' : n ? ' bad' : ''}`} title={off ? farNote ?? it.rule : it.rule}>
-        <span>{it.label}<small className="stg-chip-rule">{off ? 'ยังใช้ไม่ได้ (พิกัดร้านน่าจะผิด)' : it.rule}</small></span>
+      <span key={it.key} className={`stg-chip${n ? ' bad' : ''}`} title={it.rule}>
+        <span>{it.label}<small className="stg-chip-rule">{it.rule}</small></span>
         <span><b>{fmtInt(n)}</b> {it.unit}</span>
       </span>
     );
@@ -281,7 +295,6 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
               fileTag={`${from}_${to}`}
               problemText={problemText}
               actionText={actionText}
-              farNote={farNote}
             />
           </span>
         </div>
@@ -370,37 +383,58 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
         items={ISSUE_ORDER.map((k): Tile => {
           const it = issueOf(k);
           const share = it.unit === 'ครั้ง' ? ` · ${pctText(t[k], t.visits)} ของที่ไปถึงร้าน` : '';
-          const off = k === 'farCheckin' && farNote ? farNote : undefined;
           return {
-            label: it.label, value: `${fmtInt(t[k])} ${it.unit}`, sub: `${it.rule}${share}`, off,
+            label: it.label, value: `${fmtInt(t[k])} ${it.unit}`, sub: `${it.rule}${share}`,
             tip: <>
               <span>{it.rule}{dayIssue(k)}</span>
-              {k === 'farCheckin' && <span>ระยะจากช่อง Diff (m) ในแอป · ไม่มีค่า ใช้ช่อง Compliance = no แทน · ช่วงนี้เช็คอินไกล {pctText(far.far, far.total)} ของทั้งหมด ค่ากลางห่างร้าน {km} กม.</span>}
-              {k === 'farCheckin' && far.broken && <span>เกินครึ่งของการเข้าพบ → น่าจะเป็นพิกัดร้านใน Master ผิด ไม่ใช่เซลล์เช็คอินไกลจริง จึงไม่นับใน Total Issues จนกว่าจะแก้พิกัด</span>}
+              {k === 'farCheckin' && <span>ระยะจากช่อง Diff (m) ในแอป · ไม่มีค่า ใช้ช่อง Compliance = no แทน · ช่วงนี้เช็คอินไกล {pctText(far.far, far.total)} ของทั้งหมด</span>}
             </>,
           };
         })}
         note={<>
           {ISSUES.map((it, i) => <span key={it.key}>{i ? ' · ' : ''}<b>{it.label}</b> = {it.rule} (นับเป็น{it.unit})</span>)}
-          {' · '}<b>Total Issues</b> = รวม {issuesCount} ข้อ{far.broken ? ' (ไม่นับเช็คอินไกลร้าน จนกว่าจะแก้พิกัดร้าน)' : ''} · ปัญหาที่นับเป็นวันไม่นับวันนี้ที่ยังไม่จบ
+          {' · '}<b>Total Issues</b> = รวม {issuesCount} ข้อ · ปัญหาที่นับเป็นวันไม่นับวันนี้ที่ยังไม่จบ
         </>} />
 
       {/* ── ตารางเซลล์: 1 แถว = 1 เซลล์ · ตัวเลขหลักตัวใหญ่ · รายละเอียดอื่นอยู่ในหน้าต่างรายละเอียด ── */}
       <section className="card">
         <header className="card-head">
           <div>
-            <h3 className="card-title">Seller Monitoring · Total Issues มากไปน้อย</h3>
+            <h3 className="card-title">Seller Monitoring · {SORTS[sortBy].label}</h3>
             <p className="card-sub">
               เวลาเป็น<b>ค่าเฉลี่ยต่อวันทำงาน</b> (วันที่จบแล้ว) · ยอดขายจากบิลในระบบ ·
-              กด <b>ดูรายละเอียด</b> เพื่อดูรายวัน / รายร้านที่เข้าพบ · ป้ายแดง = มีปัญหา{far.broken ? ' · ป้ายเทา = ตัวเลขยังใช้ไม่ได้' : ''}
+              กด <b>ดูรายละเอียด</b> เพื่อดูรายวัน / รายร้านที่เข้าพบ · ป้ายแดง = มีปัญหา
             </p>
           </div>
         </header>
+        <div className="stg-tbar">
+          <label className="field stg-tbar-q"><span className="field-label">ค้นหาเซลล์</span>
+            <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="รหัส หรือ ชื่อเซลล์" />
+          </label>
+          <label className="field"><span className="field-label">สาขา</span>
+            <select value={branch} onChange={(e) => { setBranch(e.target.value); setPrinc(ALL); setManager(ALL); setSup(ALL); setSeller(ALL); }}>
+              <option value={ALL}>ทั้งหมด</option>
+              {opts.branch.map((x) => <option key={x} value={x}>{x}</option>)}
+            </select>
+          </label>
+          <label className="field"><span className="field-label">Princ</span>
+            <select value={princ} onChange={(e) => { setPrinc(e.target.value); setManager(ALL); setSup(ALL); setSeller(ALL); }}>
+              <option value={ALL}>ทั้งหมด</option>
+              {opts.princ.map((x) => <option key={x} value={x}>{x}</option>)}
+            </select>
+          </label>
+          <label className="field stg-tbar-sort"><span className="field-label">เรียงตาม</span>
+            <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortKey)}>
+              {(Object.keys(SORTS) as SortKey[]).map((k) => <option key={k} value={k}>{SORTS[k].label}</option>)}
+            </select>
+          </label>
+          <span className="stg-tbar-n">{rows.length} คน</span>
+        </div>
         {rows.length === 0 ? <p className="empty">ไม่มีเซลล์ตามตัวกรอง</p> : (
           <table className="rtable stg-table">
             <thead>
               <tr>
-                <Th className="c" tip="อันดับตาม Total Issues มากไปน้อย (เท่ากันเรียงตามรหัสเซลล์)">#</Th>
+                <Th className="c" tip={`ลำดับตาม "${SORTS[sortBy].label}" (เท่ากันเรียงตามรหัสเซลล์)`}>#</Th>
                 <Th tip="รหัส / ชื่อเซลล์จากแท็บ Seller · บริษัท · สาขา · Princ">เซลล์</Th>
                 <Th tip={<>
                   <span><b>เข้าพบ X วัน</b> = วันที่มีการเช็คอิน · <b>แผนถึงวันล่าสุด Y วัน</b> = วันที่มีแผนของเซลล์คนนี้ ถึงวันที่มีข้อมูลล่าสุด (ไม่มีแผน → วันตามปฏิทินทริป) · แดง (ขาด N) = มีแผนแต่ไม่ได้เข้าพบเลย N วัน (นับเฉพาะวันที่จบแล้ว)</span>
@@ -418,7 +452,7 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
                   <span><b>รายการ / บิล</b> = บรรทัดสินค้า ÷ บิล · <b>บาท / บิล</b> = GIV ÷ บิล</span>
                 </>}>ยอดขาย (บิลในระบบ)</Th>
                 <Th end tip={<>{ISSUES.map((it) => <span key={it.key}><b>{it.label}</b> = {it.rule} (นับเป็น{it.unit})</span>)}<span>ปัญหาที่นับเป็นวันไม่นับวันนี้ที่ยังไม่จบ</span></>}>ปัญหา (นับ)</Th>
-                <Th className="r" end tip={<span>รวมปัญหา {issuesCount} ข้อ (วัน + ครั้ง){far.broken ? ' · ไม่นับเช็คอินไกลร้านจนกว่าจะแก้พิกัดร้าน' : ''}</span>}>Total Issues</Th>
+                <Th className="r" end tip={<span>รวมปัญหา {issuesCount} ข้อ (วัน + ครั้ง)</span>}>Total Issues</Th>
               </tr>
             </thead>
             <tbody>
@@ -559,7 +593,7 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
                     <Th className="r" tip={`ไปถึงร้าน (เช็คอินทั้งหมด) / ร้านในแผนของวัน · วงเล็บ = เข้าเยี่ยมสำเร็จ (สถานะ ${VISIT_OK_STATUS}) และร้านในแผนที่ไปวันนั้น`}>ไปถึง / แผน</Th>
                     <Th className="r" tip="สลับวัน = ร้านอยู่ในแผนของเซลล์คนนี้แต่เป็นวันอื่น · ไม่อยู่ในแผน = ร้านไม่อยู่ในแผนของเซลล์คนนี้เลย">สลับวัน / ไม่อยู่ในแผน</Th>
                     <Th className="r" tip={issueOf('shortVisits').rule}>{issueOf('shortVisits').label}</Th>
-                    <Th className="r" end tip={farNote ?? issueOf('farCheckin').rule}>เช็คอินไกลร้าน</Th>
+                    <Th className="r" end tip={issueOf('farCheckin').rule}>เช็คอินไกลร้าน</Th>
                     <Th className="r" end tip="ใบกำกับขาย (ไม่นับใบลดหนี้)">บิล</Th>
                     <Th className="r" end tip="GIV ของวัน หักใบลดหนี้แล้ว (รวมวันที่มีแต่ใบลดหนี้)">ยอดขาย</Th>
                   </tr>
@@ -596,7 +630,7 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
                           <td className="r" data-label="ไปถึง / แผน">{x.visits} / {x.planned} <span className="muted">(สำเร็จ {x.visitOk} · ตามแผน {x.planVisited})</span></td>
                           <td className="r" data-label="สลับวัน / ไม่อยู่ในแผน">{x.moved || x.offPlan ? `${x.moved} / ${x.offPlan}` : '–'}</td>
                           <td className={`r ${x.shortVisits ? 'stg-red' : ''}`} data-label={issueOf('shortVisits').label}>{x.shortVisits || '–'}</td>
-                          <td className={`r ${far.broken ? 'stg-off-cell' : x.farCheckin ? 'stg-red' : ''}`} data-label="เช็คอินไกลร้าน">{x.farCheckin || '–'}</td>
+                          <td className={`r ${x.farCheckin ? 'stg-red' : ''}`} data-label="เช็คอินไกลร้าน">{x.farCheckin || '–'}</td>
                           <td className="r" data-label="บิล">{x.bills || '–'}</td>
                           <td className="r strong" data-label="ยอดขาย">{x.giv ? fmtInt(x.giv) : '–'}</td>
                         </tr>
@@ -610,7 +644,7 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
                                   </div>
                                   {vs.map((v, j) => {
                                     const s = sold?.get(v.store);
-                                    const farOn = isFar(v) && !far.broken;
+                                    const farOn = isFar(v);
                                     return (
                                       <div key={j} className={`stg-vrow${farOn || (v.dur != null && v.dur < RULES.shortVisit) ? ' warn' : ''}`}>
                                         <span className="t">{hhmm(v.start)}–{hhmm(v.end)}</span>
@@ -620,7 +654,7 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
                                           {v.adhoc && <span className="stg-pt stg-pt-app">{ADHOC_LABEL}</span>}
                                         </span>
                                         <span className={`r ${v.dur != null && v.dur < RULES.shortVisit ? 'stg-red' : ''}`}>{v.dur ?? '–'}</span>
-                                        <span className={`r ${farOn ? 'stg-red' : far.broken ? 'muted' : ''}`}>{v.diff == null ? '–' : `${fmtInt(v.diff)} ม.`}</span>
+                                        <span className={`r ${farOn ? 'stg-red' : ''}`}>{v.diff == null ? '–' : `${fmtInt(v.diff)} ม.`}</span>
                                         <span className={isVisitOk(v) ? 'muted' : 'stg-status-other'}>{v.status || '–'}</span>
                                         <span className="stg-sale">
                                           {!ds || ds.state === 'loading' ? <span className="muted">กำลังโหลด…</span>
