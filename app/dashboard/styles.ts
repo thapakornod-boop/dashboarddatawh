@@ -240,6 +240,12 @@ export const DASHBOARD_CSS = `
         /* ตัวกรองบนตาราง Seller Monitoring */
         .stg-tbar { display: grid; grid-template-columns: minmax(200px, 2fr) repeat(3, minmax(140px, 1fr)) auto; gap: 10px 12px; align-items: end; margin: 4px 0 14px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--alt, #F7F9FC); }
         .stg-tbar .field { margin: 0; min-width: 0; }
+        .store-box.seller-combo { flex: none; display: block; position: relative; width: 100%; }
+        .seller-combo .input { width: 100%; padding-right: 30px; }
+        .seller-combo-caret { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--text-2); font-size: 12px; }
+        .seller-combo-main { font-size: 14px; } .seller-combo-main span { color: var(--text-2); margin-left: 4px; }
+        .seller-combo-sub { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+        .store-suggest-item.on { box-shadow: inset 3px 0 0 var(--primary); }
         .stg-tbar select, .stg-tbar .input { width: 100%; }
         .stg-tbar-n { align-self: end; padding-bottom: 10px !important; justify-self: end; font-size: 13px; font-weight: 600; color: var(--text-2); white-space: nowrap; padding-bottom: 2px; }
         @media (max-width: 900px) { .stg-tbar { grid-template-columns: 1fr 1fr; } .stg-tbar-q, .stg-tbar-sort { grid-column: 1 / -1; } .stg-tbar-n { grid-column: 1 / -1; justify-self: start; } }

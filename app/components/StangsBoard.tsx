@@ -14,6 +14,7 @@ import { COMPANY_COLORS, fmtInt } from '@/app/lib/format';
 import { formatThaiMonth } from '@/app/lib/period';
 import InfoTip from '@/app/components/InfoTip';
 import StangsShot from '@/app/components/StangsShot';
+import SellerCombo from '@/app/components/SellerCombo';
 import StangsSyncButton from '@/app/components/StangsSyncButton';
 import { buildWorkbook, downloadBuffer, exportedAt } from '@/app/lib/xlsx';
 import { stangsSheets } from '@/app/lib/stangsExport';
@@ -408,9 +409,9 @@ export default function StangsBoard({ data, isAdmin = false }: { data: StangsDat
           </div>
         </header>
         <div className="stg-tbar">
-          <label className="field stg-tbar-q"><span className="field-label">ค้นหาเซลล์</span>
-            <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="รหัส หรือ ชื่อเซลล์" />
-          </label>
+          <div className="field stg-tbar-q"><span className="field-label">ค้นหาเซลล์</span>
+            <SellerCombo value={q} onChange={setQ} options={opts.seller} />
+          </div>
           <label className="field"><span className="field-label">สาขา</span>
             <select value={branch} onChange={(e) => { setBranch(e.target.value); setPrinc(ALL); setManager(ALL); setSup(ALL); setSeller(ALL); }}>
               <option value={ALL}>ทั้งหมด</option>
