@@ -2,7 +2,7 @@
 //   Summary (Seller Monitoring) · Compliance Daily · Visit & Sales Details · Read Me
 // ใช้กับทั้งปุ่ม "Excel ตาม filter" และ "Excel ทั้งหมด" (ต่างกันแค่ชุดเซลล์ที่ส่งมา)
 import {
-  dayStats, hhmm, isFar, isVisitOk, NEXT_ACTION, PLAN_TYPE_LABEL, RULES, VISIT_OK_STATUS,
+  dayStats, hhmm, tripCalendarDates, isFar, isVisitOk, NEXT_ACTION, PLAN_TYPE_LABEL, RULES, VISIT_OK_STATUS,
   type RangeInfo, type SellerRow, type StangsData,
 } from '@/app/lib/stangsCalc';
 import type { XCell, XCol, XSheet } from '@/app/lib/xlsx';
@@ -16,10 +16,9 @@ const pctN = (a: number, b: number) => (b ? r1((a / b) * 100) : null);
 
 // คำอธิบายบนหัวคอลัมน์ (วางเมาส์ที่มุมแดงใน Excel)
 const NOTE = {
-  workingDay: 'วันที่มีเช็คอิน / วันที่มีแผนของเซลล์คนนี้ถึงวันที่มีข้อมูลล่าสุด (ไม่มีแผนของตัวเอง → วันตามปฏิทินทริป)',
+  workingDay: 'วันที่ขายแล้ว (มีเช็คอิน) / วันที่ต้องขายทั้งหมดในช่วงที่เลือก (วันที่มีแผนเยี่ยมของเซลล์คนนี้ รวมวันที่ยังไม่ถึง · ไม่มีแผนของตัวเอง → วันตามปฏิทินทริป)',
   planned: 'ร้าน × วัน ในแผนเยี่ยม (แท็บ Visit) ทุกวันในช่วงที่เลือก รวมวันที่ยังไม่ถึง',
   visits: `ไปถึงร้าน = เช็คอินในแอป STANGS ทุกครั้ง ทุกสถานะ (${VISIT_OK_STATUS} / ร้านปิด / เจ้าของไม่สะดวก ฯลฯ) รวมร้านนอกแผน · ร้านเดียวเช็คอิน 2 ครั้งนับ 2`,
-  visitOk: `เฉพาะเช็คอินที่สถานะ "${VISIT_OK_STATUS}"`,
   compliance: 'ร้านในแผนของวันนั้นที่ไปเช็คอินวันเดียวกัน (ทุกสถานะ) ÷ ร้านตามแผน นับถึงวันที่จบแล้วล่าสุด',
   missed: 'ร้านตามแผนถึงวันที่จบแล้วล่าสุด − ร้านในแผนที่ไปเช็คอินวันเดียวกัน',
   adhoc: 'เช็คอินร้านที่ไม่อยู่ในแผนของวันนั้น = สลับวัน (ร้านอยู่ในแผนวันอื่น) + ไม่อยู่ในแผนเลย',
@@ -93,6 +92,16 @@ export function stangsSheets({ data, rows, from, to, info: ri, filterText, expor
     dayExtra.set(`${s}|${d}`, e);
   }
 
+  // วันที่ต้องขายทั้งหมด = วันที่มีแผนของเซลล์ในช่วงที่เลือก (รวมวันที่ยังไม่ถึง) · ไม่มีแผน → วันตามปฏิทินทริปทั้งช่วง
+  const planDates = new Map<string, Set<string>>();
+  for (const p of data.plan) {
+    if (!sellerSet.has(p.s) || p.d < from || p.d > to || p.planned <= 0) continue;
+    const x = planDates.get(p.s) ?? new Set<string>();
+    x.add(p.d); planDates.set(p.s, x);
+  }
+  const tripDays = tripCalendarDates(data, from, to).length;
+  const mustDays = (s: string) => planDates.get(s)?.size || tripDays;
+
   const flagged = new Map<XCell[], Set<number>>();
   const flag = (row: XCell[], cols: (number | false)[]) => {
     const set = new Set(cols.filter((c): c is number => c !== false));
@@ -112,7 +121,7 @@ export function stangsSheets({ data, rows, from, to, info: ri, filterText, expor
     { header: 'Working Day', width: 9, note: NOTE.workingDay },
     { header: 'Avg. Start', width: 9 }, { header: 'Avg. Finish', width: 9 }, { header: 'Avg. Work Hours', width: 10 }, { header: 'Avg. Store Hours', width: 10 },
     { header: 'Planned Stores', width: 10, fmt: 'int', note: NOTE.planned }, { header: 'Actual Visits', width: 9, fmt: 'int', note: NOTE.visits },
-    { header: 'Successful Visits', width: 10, fmt: 'int', note: NOTE.visitOk }, { header: 'Buying Stores', width: 9, fmt: 'int', note: NOTE.buying },
+    { header: 'Buying Stores', width: 9, fmt: 'int', note: NOTE.buying },
     { header: 'ร้านเยี่ยมต่อวัน', width: 9, fmt: 'dec1', note: NOTE.visitPerDay }, { header: 'ร้านซื้อต่อวัน', width: 9, fmt: 'dec1', note: NOTE.buyPerDay },
     { header: 'Total Bills', width: 9, fmt: 'int' }, { header: 'Total Sales', width: 15, fmt: 'dec2', bar: true, note: NOTE.sales },
     { header: 'SKU per Bill', width: 8, fmt: 'dec1', note: NOTE.sku }, { header: 'Baht per Bill', width: 10, fmt: 'int' },
@@ -138,10 +147,10 @@ export function stangsSheets({ data, rows, from, to, info: ri, filterText, expor
     const comp = pctN(r.planVisited, r.plannedToDate);
     const row: XCell[] = [
       i + 1, r.company, r.branch, r.principal, r.manager, r.supervisor, r.seller, r.name || null,
-      `${r.workDays}/${r.planDays}`,
+      `${r.workDays}/${mustDays(r.seller)}`,
       r.avgStart == null ? null : hhmm(r.avgStart), r.avgFinish == null ? null : hhmm(r.avgFinish),
       r.avgWork == null ? null : hhmm(r.avgWork), r.avgStore == null ? null : hhmm(r.avgStore),
-      r.plannedTrip, r.visits, r.visitOk, r.buyingStores,
+      r.plannedTrip, r.visits, r.buyingStores,
       r.workDays ? r1(r.visits / r.workDays) : null, r.billDays ? r1(r.buyStoreDays / r.billDays) : null,
       r.bills, r2(r.sales), r.bills ? r1(r.lines / r.bills) : null, r.bills ? Math.round(r.sales / r.bills) : null,
       comp, r.plannedToDate ? r.missed : null, r.moved + r.offPlan, pctN(r.buyStoreDays, r.visits),
@@ -161,8 +170,8 @@ export function stangsSheets({ data, rows, from, to, info: ri, filterText, expor
   const sum = (k: keyof SellerRow) => rows.reduce((t, r) => t + (Number(r[k]) || 0), 0);
   const tBills = sum('bills'), tSales = sum('sales'), tVisits = sum('visits'), tWork = sum('workDays'), tBillDays = sum('billDays');
   const total: XCell[] = [
-    null, 'รวม', null, null, null, null, null, `${rows.length} คน`, `${tWork}/${sum('planDays')}`, null, null, null, null,
-    sum('plannedTrip'), tVisits, sum('visitOk'), sum('buyingStores'),
+    null, 'รวม', null, null, null, null, null, `${rows.length} คน`, `${tWork}/${rows.reduce((t, r) => t + mustDays(r.seller), 0)}`, null, null, null, null,
+    sum('plannedTrip'), tVisits, sum('buyingStores'),
     tWork ? r1(tVisits / tWork) : null, tBillDays ? r1(sum('buyStoreDays') / tBillDays) : null,
     tBills, r2(tSales), tBills ? r1(sum('lines') / tBills) : null, tBills ? Math.round(tSales / tBills) : null,
     pctN(sum('planVisited'), sum('plannedToDate')), sum('missed'), sum('moved') + sum('offPlan'), pctN(sum('buyStoreDays'), tVisits),
@@ -175,7 +184,6 @@ export function stangsSheets({ data, rows, from, to, info: ri, filterText, expor
     { header: 'Date', width: 11 }, ...who,
     { header: 'Start', width: 7 }, { header: 'Finish', width: 7 }, { header: 'Work Hours', width: 8 }, { header: 'Store Hours', width: 8 },
     { header: 'Planned Stores', width: 9, fmt: 'int', note: 'ร้านในแผนของวันนั้น' }, { header: 'Actual Visits', width: 8, fmt: 'int', note: NOTE.visits },
-    { header: 'Successful Visits', width: 9, fmt: 'int', note: NOTE.visitOk },
     { header: 'Plan Compliance %', width: 10, fmt: 'pct', note: `${NOTE.compliance} · วันที่ยังไม่จบเว้นว่าง` },
     { header: 'Missed Visits', width: 8, fmt: 'int', note: NOTE.missed }, { header: 'Adhoc Visits', width: 8, fmt: 'int', note: NOTE.adhoc },
     { header: 'Buying Stores', width: 8, fmt: 'int', note: 'ร้านที่มีบิลขายวันนั้น' }, { header: 'Total Bills', width: 8, fmt: 'int' },
@@ -207,7 +215,7 @@ export function stangsSheets({ data, rows, from, to, info: ri, filterText, expor
       const row: XCell[] = [
         x.d, r.company, r.branch, r.principal, r.manager, r.supervisor, r.seller, r.name || null,
         x.start == null ? null : hhmm(x.start), x.end == null ? null : hhmm(x.end), x.work == null ? null : hhmm(x.work), x.start == null ? null : hhmm(x.store),
-        x.planned, x.visits, x.visitOk, comp, missed, x.moved + x.offPlan, x.storeDays, x.bills, r2(x.giv),
+        x.planned, x.visits, comp, missed, x.moved + x.offPlan, x.storeDays, x.bills, r2(x.giv),
         x.bills ? r1(ex.lines / x.bills) : null, x.bills ? Math.round(x.giv / x.bills) : null, pctN(x.storeDays, x.visits),
         +x.late, +x.early, +x.shortHrs, x.shortVisits, x.farCheckin, ex.split, issues, p.problem, p.action || null,
       ];
@@ -311,7 +319,6 @@ export function stangsSheets({ data, rows, from, to, info: ri, filterText, expor
     ['Avg. Work / Store Hours', 'Work = ร้านแรก → ร้านสุดท้าย · Store = เวลาอยู่ในร้านรวมต่อวัน'],
     ['Planned Stores', NOTE.planned],
     ['Actual Visits', NOTE.visits],
-    ['Successful Visits', NOTE.visitOk],
     ['Plan Compliance %', NOTE.compliance],
     ['Missed Visits', NOTE.missed],
     ['Adhoc Visits', NOTE.adhoc],
